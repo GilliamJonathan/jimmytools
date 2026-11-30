@@ -3,6 +3,7 @@ package com.duelco.ui.screen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
@@ -22,10 +23,13 @@ import org.joml.Vector3f;
 /**
  * The wardrobe's fighter, wearing a hat. {@link SplashRenderer#fighter} draws the bare skin model, which can't wear
  * anything, so here the player's own render state is borrowed and dressed instead: the outfit's skin, the hat on the
- * head (drawn the way it is in the world, from the hat item's head model), nothing in the hands, and a mid-stride
- * stance. It is placed to stand where {@link SplashRenderer#fighter} would.
+ * head (drawn the way it is in the world, from the hat item's head model), nothing in the hands, and the same
+ * fighting stance as {@link SplashRenderer#fighter}. It is placed to stand where that would.
  */
-final class WardrobeFigure {
+public final class WardrobeFigure {
+    /** Marks the figure's render state (its entity id), so {@link #pose} knows it from any real player's. */
+    private static final int MARK = 0x57415244;
+
     private WardrobeFigure() {}
 
     /** Draws the fighter; returns false (drawing nothing) when there is no player to borrow the render state from. */
@@ -76,9 +80,10 @@ final class WardrobeFigure {
         state.feetEquipment = ItemStack.EMPTY;
         wearHat(mc, player, state, hat);
 
-        // A mid-stride ready stance, breathing with the clock, turned as the stage asks
+        // The fighting stance (see pose), breathing with the clock, turned as the stage asks
         state.walkAnimationPos = 0f;
-        state.walkAnimationSpeed = 0.45f;
+        state.walkAnimationSpeed = 0f;
+        state.id = MARK; // the fighting stance goes on in PlayerModelMixin
         state.ageInTicks = now / 50f;
         state.bodyRot = 180f - yaw;
         state.yRot = 0f;
@@ -97,6 +102,15 @@ final class WardrobeFigure {
         Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI);
         context.entity(state, size, translation, rotation, null, x0, y0, x1, y1);
         return true;
+    }
+
+    /**
+     * Called after vanilla has posed a player model: for the wardrobe's figure only, swaps vanilla's pose for the
+     * character select's fighting stance. The hat and any armour follow, as they are drawn on the posed parts.
+     */
+    public static void pose(PlayerModel model, AvatarRenderState state) {
+        if (state.id != MARK) return;
+        SplashRenderer.pose(model.root(), 0f, (long) (state.ageInTicks * 50f));
     }
 
     /** Puts a hat on the figure the way a worn helmet is drawn: armour, a head (skull), or the item's head model. */

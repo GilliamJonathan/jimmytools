@@ -7,6 +7,7 @@
     "ContainerScreenAccessor",
     "GuiMixin",
     "MainMixin",
+    "PlayerModelMixin",
     "PlayerListHudMixin",
     "PlayerTabOverlayAccessor",
     "ServerJoinMixin",

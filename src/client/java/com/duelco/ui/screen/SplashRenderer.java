@@ -247,7 +247,7 @@ final class SplashRenderer {
     }
 
     /** Blends from a mid-stride ready stance (0) into a fist-raised victory pose (1), breathing a little either way. */
-    private static void pose(ModelPart root, float victory, long now) {
+    static void pose(ModelPart root, float victory, long now) {
         float breathe = Mth.sin(now / 420f) * 0.05f;
         root.getChild("head").setRotation(Mth.lerp(victory, -0.05f, -0.22f) + breathe * 0.3f, 0f, 0f);
         // Once the arm is raised overhead, a negative roll is what swings it outward, clear of the head
