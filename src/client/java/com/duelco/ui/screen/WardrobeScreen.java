@@ -48,7 +48,7 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class WardrobeScreen extends Screen implements Hats.Stays {
     private static final int RED = SplashRenderer.RED, GOLD = SplashRenderer.GOLD, GREY = SplashRenderer.GREY;
-    private static final int PANEL_W = 240, PANEL_H = 164;
+    private static final int PANEL_W = 240, PANEL_H = 158;
     private static final Identifier NEW_OUTFIT = Identifier.fromNamespaceAndPath(WardrobeFeature.MOD_ID, "textures/entity/new_outfit.png");
 
     /** The P2 token's blue (the character select's P1 is red). */
@@ -242,12 +242,12 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
     @Override
     protected void init() {
         layoutRoster();
-        outfitName = new EditBox(font, panelX() + 12, panelY() + 34, PANEL_W - 24, 16, Component.literal("Outfit name"));
+        outfitName = new EditBox(font, panelX() + 12, panelY() + 33, PANEL_W - 24, 16, Component.literal("Outfit name"));
         outfitName.setMaxLength(40);
         outfitName.setHint(Component.literal("outfit name...").withStyle(ChatFormatting.DARK_GRAY));
         outfitName.visible = adding;
         addRenderableWidget(outfitName);
-        link = new EditBox(font, panelX() + 12, panelY() + 86, PANEL_W - 24 - 50, 16, Component.literal("Image link"));
+        link = new EditBox(font, panelX() + 12, panelY() + 106, PANEL_W - 24 - 50, 16, Component.literal("Image link"));
         link.setMaxLength(512);
         link.setHint(Component.literal("or paste an image link...").withStyle(ChatFormatting.DARK_GRAY));
         link.visible = adding;
@@ -277,14 +277,14 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
         int x = panelX(), y = panelY();
         List<Btn> out = new ArrayList<>();
         String fileLabel = pendingFile == null ? "CHOOSE A FILE" : "ADD " + pendingFile.getFileName().toString().toUpperCase(Locale.ROOT);
-        out.add(new Btn(x + 12, y + 58, PANEL_W - 24, 20, fileLabel, () -> {
+        out.add(new Btn(x + 12, y + 80, PANEL_W - 24, 20, fileLabel, () -> {
             if (pendingFile != null) upload(pendingFile);
             else pickFile();
         }));
-        out.add(new Btn(x + PANEL_W - 12 - 44, y + 85, 44, 18, "ADD", this::addLink));
-        out.add(new Btn(x + 12, y + 110, PANEL_W - 24, 20, "SAVE CURRENT LOOK", this::saveCurrentLook));
-        out.add(new Btn(x + 12, y + 136, 96, 18, "", () -> variant = "slim".equals(variant) ? "classic" : "slim"));
-        out.add(new Btn(x + PANEL_W - 12 - 70, y + 136, 70, 18, "CANCEL", this::closePanel));
+        out.add(new Btn(x + PANEL_W - 12 - 44, y + 105, 44, 18, "ADD", this::addLink));
+        out.add(new Btn(x + 12, y + 56, PANEL_W - 24, 20, "SAVE CURRENT LOOK", this::saveCurrentLook));
+        out.add(new Btn(x + 12, y + 132, 96, 18, "", () -> variant = "slim".equals(variant) ? "classic" : "slim"));
+        out.add(new Btn(x + PANEL_W - 12 - 70, y + 132, 70, 18, "CANCEL", this::closePanel));
         return out;
     }
 
@@ -773,7 +773,8 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
         g.fillGradient(x, y, x + PANEL_W, y + PANEL_H, 0xFF141019, 0xFF050508);
         g.fill(x, y, x + PANEL_W, y + 2, RED);
         g.fill(x, y + 2, x + PANEL_W, y + 3, GOLD);
-        g.text(font, Component.literal("ADD AN OUTFIT").withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC), x + 12, y + 12, GOLD, true);
+        g.text(font, Component.literal("ADD AN OUTFIT").withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC), x + 12, y + 10, GOLD, true);
+        g.text(font, Component.literal("OUTFIT NAME").withStyle(ChatFormatting.DARK_GRAY), x + 12, y + 23, -1, false);
         for (Btn b : panelButtons()) {
             boolean over = b.over(mouseX, mouseY);
             String label = b.label().isEmpty() ? ("slim".equals(variant) ? "SLIM ARMS" : "CLASSIC ARMS") : b.label();
