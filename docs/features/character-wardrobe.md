@@ -54,7 +54,7 @@ A paint screen with the figure on the right and the flat skin layout on the left
 
 ## Hats
 
-Each outfit remembers the hat you wear with it, including none. When the outfit goes on (when the character loads,
+Each outfit can have a hat, or no hat, set in the painter; wearing another hat in game doesn't change it. When the outfit goes on (when the character loads,
 or you choose it in the wardrobe), the mod opens the server's hat closet (`/hat`) and does the rest for you:
 
 1. Clicks *Remove Hat*, or the outfit's hat (turning pages if needed).

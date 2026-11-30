@@ -154,7 +154,7 @@ public class ModConfig {
                                 .build())
                         .option(Option.<Boolean>createBuilder()
                                 .name(Component.literal("Hats Follow Outfits"))
-                                .description(OptionDescription.of(Component.literal("Each outfit remembers the hat worn with it, and puts it on (or takes it off) through /hat when that outfit goes on.")))
+                                .description(OptionDescription.of(Component.literal("Each outfit can have a hat, set in the paint screen, which is put on (or taken off) through /hat when that outfit goes on.")))
                                 .binding(true, () -> areWardrobeHatsEnabled, newVal -> areWardrobeHatsEnabled = newVal)
                                 .controller(BooleanControllerBuilder::create)
                                 .build())

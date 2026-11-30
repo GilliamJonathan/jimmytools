@@ -32,9 +32,9 @@ import java.util.Map;
  * and a left-click with it in the main hand puts it on the head (using up the item). The worn hat is the
  * helmet slot; no hat is a placeholder drawn with the {@code lom:invisible} model.
  *
- * <p>Learning: while the chosen outfit is worn, whatever hat is on the head becomes that outfit's hat.
+ * <p>An outfit's hat is set only in the painter (wearing another hat in game doesn't change it).
  * Putting on: when the outfit is put on (character loaded, or chosen in the wardrobe), the mod drives the
- * closet as above. Nothing is learnt until that has finished, so the old hat is never taken for the new outfit.
+ * closet as above.
  *
  * <p>Started from the wardrobe or the painter (a {@link Stays} screen), the closet is worked behind it: the closet's
  * screen and its closing are kept off the screen ({@link #keepsScreen}), so the wardrobe stays up throughout.
@@ -54,8 +54,6 @@ public final class Hats {
     private static int ticks, pages, swings;
     private static int prevSelected = -1, swappedFrom = -1;
     private static float savedPitch = Float.NaN;
-    /** False from a character load until the outfit's hat has been put on: no learning meanwhile. */
-    private static boolean armed;
     /** Whether the hat closet has been read this session. */
     private static boolean scanned;
     /** The hat items seen this session, by id: drawn as they are, rather than rebuilt from the saved model. */
@@ -243,9 +241,8 @@ public final class Hats {
 
     // ---- Putting it on ----
 
-    /** A character is being loaded: hold learning until its outfit's hat is sorted. */
+    /** A character is being loaded: anything under way is dropped. */
     static void loading() {
-        armed = false;
         cancel();
     }
 
@@ -259,12 +256,10 @@ public final class Hats {
      */
     public static void wear(Wardrobe.SavedSkin outfit) {
         if (!ModConfig.areWardrobeHatsEnabled || outfit == null || outfit.hatFree || !validId(outfit.hat) || outfit.hat == null || outfit.hat.equals(worn())) {
-            armed = true;
             return;
         }
         cancel();
         want = outfit.hat;
-        armed = false;
         coverWith(Minecraft.getInstance());
         go(Step.WAIT_CLEAR);
         Applier.say(want.isEmpty() ? "Taking the hat off for " + outfit.label + "." : "Putting on " + label(want) + " for " + outfit.label + ".");
@@ -289,7 +284,6 @@ public final class Hats {
         restore();
         step = Step.IDLE;
         cover = null;
-        armed = true;
         if (failure != null) Applier.say(failure);
     }
 
@@ -314,7 +308,6 @@ public final class Hats {
         if (p == null || mc.getConnection() == null || mc.gameMode == null) {
             step = Step.IDLE;
             cover = null;
-            armed = false;
             return;
         }
         // the cover closed (Esc) partway: carry on with nothing to keep up
@@ -325,11 +318,7 @@ public final class Hats {
             case IDLE -> {
                 // the closet opened by hand: note the hats in it
                 AbstractContainerMenu open = closet(mc);
-                if (open != null) {
-                    if (ticks % 10 == 0) recordMenu(open);
-                } else {
-                    learn(mc);
-                }
+                if (open != null && ticks % 10 == 0) recordMenu(open);
             }
             case SCAN -> {
                 if (since > 8000) {
@@ -451,20 +440,5 @@ public final class Hats {
         // a pick closes the closet (the server does it): that closing mustn't close the wardrobe in front
         if (slot != 53) closingUntil = System.currentTimeMillis() + 3000;
         mc.gameMode.handleContainerInput(menu.containerId, slot, 0, ContainerInput.PICKUP, mc.player);
-    }
-
-    private static int learnTick;
-
-    /** While the chosen outfit is worn, remember the hat on the head for it. */
-    private static void learn(Minecraft mc) {
-        if (!ModConfig.areWardrobeHatsEnabled || !armed || ++learnTick % 20 != 0 || !Applier.ready() || mc.gui.screen() != null) return;
-        Wardrobe.Character c = Wardrobe.find(Applier.current());
-        Wardrobe.SavedSkin chosen = Wardrobe.chosen(c);
-        if (chosen == null || chosen.hatFree || !Applier.wearing(c, chosen, Applier.ownSkin())) return;
-        String now = worn();
-        if (now.equals(chosen.hat)) return;
-        chosen.hat = now;
-        WardrobeFeature.LOGGER.info("[Wardrobe] {} goes with hat {}", chosen.label, now.isEmpty() ? "(none)" : now);
-        Wardrobe.save();
     }
 }

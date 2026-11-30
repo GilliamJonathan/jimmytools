@@ -34,7 +34,7 @@ final class HatPicker {
 
     static String label(String hat, boolean free) {
         if (free) return "Leave alone";
-        if (hat == null || !Hats.validId(hat)) return "Not known yet";
+        if (hat == null || !Hats.validId(hat)) return "Not set";
         return hat.isEmpty() ? "No hat" : Hats.label(hat);
     }
 

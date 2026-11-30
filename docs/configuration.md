@@ -26,7 +26,7 @@ Settings are saved when the game closes.
 | Enable Custom Character Select | off | Replaces the `/char` chest menu with the [character select](features/character-select.md) roster. |
 | Play Character Reveal | on | Plays the "JOINS THE BATTLE!" reveal when you pick a character. When off, the screen just slides away. |
 | Enable Character Wardrobe | on | Right-click a character in `/char` (or run `/wardrobe`) for their [wardrobe](features/character-wardrobe.md) of saved outfits. |
-| Hats Follow Outfits | on | Each outfit remembers its hat and puts it on through `/hat` when the outfit goes on. |
+| Hats Follow Outfits | on | Each outfit can have a hat (set in the paint screen), put on through `/hat` when the outfit goes on. |
 
 ## Transformation
 
