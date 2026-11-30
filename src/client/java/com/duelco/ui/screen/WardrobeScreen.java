@@ -774,7 +774,7 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
         g.fill(x, y, x + PANEL_W, y + 2, RED);
         g.fill(x, y + 2, x + PANEL_W, y + 3, GOLD);
         g.text(font, Component.literal("ADD AN OUTFIT").withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC), x + 12, y + 10, GOLD, true);
-        g.text(font, Component.literal("OUTFIT NAME").withStyle(ChatFormatting.DARK_GRAY), x + 12, y + 23, -1, false);
+        g.text(font, Component.literal("OUTFIT NAME").withStyle(ChatFormatting.BOLD), x + 12, y + 23, GREY, false);
         for (Btn b : panelButtons()) {
             boolean over = b.over(mouseX, mouseY);
             String label = b.label().isEmpty() ? ("slim".equals(variant) ? "SLIM ARMS" : "CLASSIC ARMS") : b.label();
