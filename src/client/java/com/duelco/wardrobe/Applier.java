@@ -1,9 +1,13 @@
 package com.duelco.wardrobe;
 
+import com.duelco.handlers.CharacterMappingHandler;
+import com.duelco.managers.CharacterMapperManager;
+import com.duelco.obj.general.Player;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -33,6 +37,8 @@ public final class Applier {
     private static Wardrobe.SavedSkin applying;
     private static long applyingSince;
     private static int tick;
+    /** When the player was first seen in game without a known character (just logged in). */
+    private static long joinedAt;
 
     private Applier() {}
 
@@ -71,7 +77,34 @@ public final class Applier {
         Hats.loading();
     }
 
+    /**
+     * Which character is being played, when nothing has said so (just after logging in): the tab list's "Nearby"
+     * character wearing this player's in-world skin, else the one character whose wardrobe holds the skin on now.
+     */
+    private static String guessCurrent(Minecraft mc, Textures.Skin own) {
+        if (mc.player == null || mc.getConnection() == null) return null;
+        Identifier mine = mc.player.getSkin().body().texturePath();
+        CharacterMappingHandler.updateFromTabList(mc.getConnection());
+        String found = null;
+        for (Player p : CharacterMapperManager.getPlayers()) {
+            if (!mine.equals(p.getSkinTexture()) || Wardrobe.clean(p.getCharacterName()).isBlank()) continue;
+            if (found != null && !Wardrobe.key(found).equals(Wardrobe.key(p.getCharacterName()))) return null; // two: can't tell
+            found = p.getCharacterName();
+        }
+        if (found != null) return found;
+        if (own == null) return null;
+        for (Wardrobe.Character c : Wardrobe.all()) {
+            boolean has = own.hash().equals(Wardrobe.hash(c.servedAs));
+            for (Wardrobe.SavedSkin s : c.skins) has |= own.hash().equals(Wardrobe.hash(s.url));
+            if (!has) continue;
+            if (found != null) return null; // more than one character wears it: can't tell
+            found = c.name;
+        }
+        return found;
+    }
+
     public static void reset() {
+        joinedAt = 0;
         current = "";
         settled = false;
         applying = null;
@@ -87,6 +120,18 @@ public final class Applier {
         if (++tick % 20 != 0) return;
         Textures.Skin own = ownSkin();
         long now = System.currentTimeMillis();
+        if (current.isBlank()) {
+            // Logged in: nothing names the character played, so work it out
+            if (joinedAt == 0) joinedAt = now;
+            if (now - joinedAt < 3000) return;
+            String who = guessCurrent(mc, own);
+            if (who != null) {
+                WardrobeFeature.LOGGER.info("[Wardrobe] worked out the character being played: {}", who);
+                loading(who);
+                baseline = null; // the skin on now is theirs already: settle on it, then put the chosen outfit on
+            }
+            return;
+        }
         if (!settled) {
             if (current.isBlank() || loadedAt == 0) return;
             long waited = now - loadedAt;

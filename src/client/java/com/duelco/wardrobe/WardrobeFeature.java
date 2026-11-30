@@ -85,6 +85,17 @@ public final class WardrobeFeature {
 
     // ---- The character select ----
 
+    /** Whether a character tile (by its name) is the character being played, as far as the wardrobe knows. */
+    public static boolean isPlaying(String tileName) {
+        String now = Applier.current();
+        return enabled() && !now.isBlank() && Wardrobe.key(tileName).equals(Wardrobe.key(now));
+    }
+
+    /** Whether the wardrobe knows which character is being played (so the character select can mark them). */
+    public static boolean knowsPlaying() {
+        return enabled() && !Applier.current().isBlank();
+    }
+
     public static boolean isSelector(Screen screen) {
         return screen instanceof AbstractContainerScreen<?> && screen.getTitle() != null && screen.getTitle().getString().endsWith(TITLE_SUFFIX);
     }

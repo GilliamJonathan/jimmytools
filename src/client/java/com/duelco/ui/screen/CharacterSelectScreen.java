@@ -438,9 +438,17 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             if (i != hovered) extractTile(context, i, now);
         }
         if (hovered >= 0) extractTile(context, hovered, now);
-        if (featured != null) {
-            int lift = featured == hoveredSlot ? 3 : 0;
-            extractPlayerToken(context, featured.x + tileSize - 2, featured.y - 1 - lift + (int) (Mth.sin(now / 150f) * 1.5f));
+        // P1 marks the character being played when the wardrobe knows who that is, else the one on the stage
+        Slot marked = featured;
+        if (WardrobeFeature.knowsPlaying()) {
+            marked = null;
+            for (int i = 0; i < tiles.size(); i++) {
+                if (stacks.get(i).has(DataComponents.PROFILE) && WardrobeFeature.isPlaying(stacks.get(i).getHoverName().getString())) marked = tiles.get(i);
+            }
+        }
+        if (marked != null) {
+            int lift = marked == hoveredSlot ? 3 : 0;
+            extractPlayerToken(context, marked.x + tileSize - 2, marked.y - 1 - lift + (int) (Mth.sin(now / 150f) * 1.5f));
         }
         pose.popMatrix();
     }

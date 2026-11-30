@@ -129,6 +129,11 @@ public final class Wardrobe {
         return c;
     }
 
+    /** Every character with a wardrobe. */
+    public static java.util.Collection<Character> all() {
+        return data.characters.values();
+    }
+
     public static Character find(String name) {
         return data.characters.get(key(name));
     }
