@@ -22,8 +22,8 @@ Every skin a character is seen wearing, in `/char` or in game, is kept in their 
 Outfits line up along the bottom like the character select roster.
 
 * **Hover** an outfit to show it on the stage. Drag the figure to turn it.
-* **Click** an outfit to wear it with that character. Click the worn one again to stop choosing one.
-* **Double-click** an outfit to choose it and play that character straight away (`/char <name>`).
+* **Click** an outfit to make it that character's outfit (marked **P2**). If you're playing them, it goes on straight away, hat and all, with the wardrobe left open.
+* **Click the P2 outfit** again to play that character (`/char <name>`); it goes on once they've loaded.
 * **Right-click** an outfit to paint it or change its hat (see below).
 * ++f++ twice deletes the outfit shown.
 * The **?** figure at the end adds an outfit from a PNG file or an image link. You can also drop a PNG anywhere on

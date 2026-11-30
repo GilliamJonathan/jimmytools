@@ -46,7 +46,7 @@ import java.util.concurrent.CompletableFuture;
  * The arrow keys and the scroll wheel flip too, and the figure can be dragged
  * round. The "?" opens the panel for adding an outfit from a file or a link; a PNG dropped anywhere works.
  */
-public final class WardrobeScreen extends Screen {
+public final class WardrobeScreen extends Screen implements Hats.Stays {
     private static final int RED = SplashRenderer.RED, GOLD = SplashRenderer.GOLD, GREY = SplashRenderer.GREY;
     private static final int PANEL_W = 240, PANEL_H = 140;
     private static final Identifier NEW_OUTFIT = Identifier.fromNamespaceAndPath(WardrobeFeature.MOD_ID, "textures/entity/new_outfit.png");
@@ -383,6 +383,12 @@ public final class WardrobeScreen extends Screen {
 
     // ---------------------------------------------------------------- wearing and removing
 
+    /**
+     * A left-click on an outfit. It becomes the character's outfit, and if that character is being played it goes on
+     * now (/skin and its hat), with the wardrobe left up. Clicking the outfit that is already theirs (P2) plays the
+     * character, with /char &lt;name&gt;; the outfit goes on once they have loaded. There is no taking an outfit off: a
+     * character always has a skin.
+     */
     private void wear(int i) {
         if (isNew(i)) {
             openPanel();
@@ -390,26 +396,16 @@ public final class WardrobeScreen extends Screen {
         }
         Wardrobe.Character c = character();
         Wardrobe.SavedSkin s = skins().get(i);
-        if (s.url.equals(c.chosenUrl)) Wardrobe.choose(c, null);
-        else {
+        if (!s.url.equals(c.chosenUrl)) {
             Wardrobe.choose(c, s);
-            Applier.chosenFor(c);
-        }
-    }
-
-    /**
-     * A double-click: this outfit is the one (the first click of the pair may have just chosen it, so never undo that),
-     * and the character is played now, with /char &lt;name&gt;. The outfit goes on once the character has loaded.
-     */
-    private void wearAndPlay(int i) {
-        Wardrobe.Character c = character();
-        Wardrobe.SavedSkin s = skins().get(i);
-        if (!s.url.equals(c.chosenUrl)) Wardrobe.choose(c, s);
-        Minecraft mc = Minecraft.getInstance();
-        if (playingThis()) {
             Applier.chosenFor(c);
             return;
         }
+        if (playingThis()) {
+            Applier.chosenFor(c); // already theirs: makes sure it is on
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
         if (mc.getConnection() == null) return;
         Applier.loading(name);
         mc.getConnection().sendCommand("char " + name);
@@ -450,8 +446,7 @@ public final class WardrobeScreen extends Screen {
         int t = tileAt(mx, my);
         if (t >= 0) {
             feature(t);
-            if (event.button() == 0 && doubleClick && !isNew(t)) wearAndPlay(t);
-            else if (event.button() == 0) wear(t);
+            if (event.button() == 0) wear(t);
             if (event.button() == 1) paint(t);
             return true;
         }
@@ -595,8 +590,8 @@ public final class WardrobeScreen extends Screen {
             if (chosen) hints.add("§6§lCHOSEN");
             if (worn) hints.add("§c§lWEARING");
             String key = Minecraft.getInstance().options.keySwapOffhand.getTranslatedKeyMessage().getString();
-            hints.add(chosen ? "Left-click to take this outfit off" : "Left-click to set outfit");
-            if (!playingThis()) hints.add("Double-click to play " + name + " in it");
+            if (!chosen) hints.add("Left-click to set outfit");
+            else if (!playingThis()) hints.add("Left-click to play " + name + " in it");
             if (deleting == f && Util.getMillis() - deletingAt < 4000) hints.add("§c§lPress " + key + " again to delete this outfit");
             else hints.add(key + " to begin outfit deletion");
             hints.add("Right-click to paint this outfit or change its hat");

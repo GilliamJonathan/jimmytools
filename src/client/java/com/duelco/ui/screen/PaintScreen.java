@@ -34,7 +34,7 @@ import java.util.Locale;
  * middle-drag moves it, the wheel zooms. Tab switches between the skin and the outer layer (hat, jacket,
  * sleeves, trousers). Saving uploads the picture to MineSkin, the same as adding an outfit from a file.
  */
-public final class PaintScreen extends Screen {
+public final class PaintScreen extends Screen implements Hats.Stays {
     private static final int RED = SplashRenderer.RED, GOLD = SplashRenderer.GOLD, GREY = SplashRenderer.GREY;
     private static final int HEADER = 24, BAR = 24, LEFT_W = 112;
     /** The hat panel under the skin map, and the right column's least width (for it). */
@@ -71,8 +71,6 @@ public final class PaintScreen extends Screen {
     /** The outfit's hat: an id, "" for none, null while not known; or left alone. Kept with the outfit as it changes. */
     private String hat;
     private boolean hatFree;
-    /** Away reading the hat closet: the canvas is kept for coming back. */
-    private boolean scanning;
     private int colour = 0xFFE04040;
     private float hue, sat, val;
     private final ArrayDeque<Integer> recent = new ArrayDeque<>();
@@ -378,14 +376,9 @@ public final class PaintScreen extends Screen {
         if (playing && outfit.url.equals(c.chosenUrl)) Hats.wear(outfit);
     }
 
-    /** Read the hat closet for the hats owned, then come back here (the painting is kept). */
+    /** Read the hat closet for the hats owned; it is worked behind the painter, which stays up. */
     private void scanHats() {
-        if (busy) return;
-        scanning = true;
-        Hats.scan(() -> {
-            scanning = false;
-            Minecraft.getInstance().gui.setScreen(this);
-        });
+        if (!busy) Hats.scan();
     }
 
     private void drawHatPanel(GuiGraphicsExtractor g, int mouseX, int mouseY) {
@@ -693,7 +686,7 @@ public final class PaintScreen extends Screen {
 
     @Override
     public void removed() {
-        if (!scanning) canvas.close();
+        canvas.close();
         super.removed();
     }
 

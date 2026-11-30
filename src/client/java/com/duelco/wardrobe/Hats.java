@@ -35,8 +35,14 @@ import java.util.Map;
  * <p>Learning: while the chosen outfit is worn, whatever hat is on the head becomes that outfit's hat.
  * Putting on: when the outfit is put on (character loaded, or chosen in the wardrobe), the mod drives the
  * closet as above. Nothing is learnt until that has finished, so the old hat is never taken for the new outfit.
+ *
+ * <p>Started from the wardrobe or the painter (a {@link Stays} screen), the closet is worked behind it: the closet's
+ * screen and its closing are kept off the screen ({@link #keepsScreen}), so the wardrobe stays up throughout.
  */
 public final class Hats {
+    /** A screen that stays up while the hat closet is worked behind it. */
+    public interface Stays {}
+
     private static final Identifier INVISIBLE = Identifier.fromNamespaceAndPath("lom", "invisible");
     private static final String MENU_TITLE = "Wardrobe";
 
@@ -50,12 +56,17 @@ public final class Hats {
     private static float savedPitch = Float.NaN;
     /** False from a character load until the outfit's hat has been put on: no learning meanwhile. */
     private static boolean armed;
-    /** Run once a look through the closet is done (reopens the wardrobe). */
-    private static Runnable afterScan;
     /** Whether the hat closet has been read this session. */
     private static boolean scanned;
     /** The hat items seen this session, by id: drawn as they are, rather than rebuilt from the saved model. */
     private static final Map<String, ItemStack> SEEN = new HashMap<>();
+
+    /** The screen the closet is worked behind, or null to let the closet show. */
+    private static Screen cover;
+    /** The closet's menu, when its screen was kept off. */
+    private static AbstractContainerMenu hiddenCloset;
+    /** Until when the closet's closing (which would close the cover) is expected; see {@link #keepsScreen}. */
+    private static long closingUntil;
 
     private Hats() {}
 
@@ -86,6 +97,43 @@ public final class Hats {
         return sc instanceof AbstractContainerScreen<?> && sc.getTitle() != null && MENU_TITLE.equals(sc.getTitle().getString().trim());
     }
 
+    /** The open hat closet's menu (shown, or kept behind the cover), or null. */
+    private static AbstractContainerMenu closet(Minecraft mc) {
+        LocalPlayer p = mc.player;
+        if (p == null) return null;
+        if (hiddenCloset != null && p.containerMenu == hiddenCloset) return hiddenCloset;
+        Screen sc = mc.gui.screen();
+        return isCloset(sc) ? ((AbstractContainerScreen<?>) sc).getMenu() : null;
+    }
+
+    /** Close the closet; if it is behind the cover, the cover stays. */
+    private static void closeCloset(Minecraft mc) {
+        if (mc.player == null || closet(mc) == null) return;
+        closingUntil = System.currentTimeMillis() + 3000;
+        mc.player.closeContainer();
+    }
+
+    /**
+     * Called as a screen is about to be shown (GuiMixin): true keeps the current one instead. While the closet is
+     * worked behind the wardrobe, its screen isn't shown (its menu is still the open one), and its closing (no screen)
+     * doesn't close the wardrobe.
+     */
+    public static boolean keepsScreen(Screen next) {
+        Minecraft mc = Minecraft.getInstance();
+        Screen now = mc.gui.screen();
+        // the closet's closing, which can land just after a run has finished
+        if (next == null && now instanceof Stays && System.currentTimeMillis() < closingUntil) {
+            closingUntil = 0;
+            hiddenCloset = null;
+            return true;
+        }
+        if (cover != null && now == cover && step != Step.IDLE && isCloset(next)) {
+            hiddenCloset = ((AbstractContainerScreen<?>) next).getMenu();
+            return true;
+        }
+        return false;
+    }
+
     /** Whether the hat closet has been read this session (by {@link #scan}). */
     public static boolean scanned() {
         return scanned;
@@ -111,30 +159,34 @@ public final class Hats {
         return s;
     }
 
-    /**
-     * Look through the hat closet for every hat owned: opens /hat, reads each page, closes it, then runs {@code after}.
-     * The screen open now is closed first (the closet takes its place).
-     */
-    public static void scan(Runnable after) {
+    /** Look through the hat closet for every hat owned: opens /hat, reads each page and closes it, behind the screen open now. */
+    public static void scan() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.getConnection() == null || mc.player == null) return;
         cancel();
-        afterScan = after;
         scanned = true;
         pages = 0;
-        mc.gui.setScreen(null);
+        coverWith(mc);
         mc.getConnection().sendCommand("hat");
         go(Step.SCAN);
     }
 
     private static void scanDone(Minecraft mc, String failure) {
+        closeCloset(mc);
         step = Step.IDLE;
-        if (mc.player != null && isCloset(mc.gui.screen())) mc.player.closeContainer();
+        cover = null;
         if (failure != null) Applier.say(failure);
-        Runnable after = afterScan;
-        afterScan = null;
-        if (after != null) after.run();
     }
+
+    /** Work the closet behind the screen open now, if it's one that stays; else the closet shows as usual. */
+    private static void coverWith(Minecraft mc) {
+        Screen sc = mc.gui.screen();
+        cover = sc instanceof Stays ? sc : null;
+        hiddenCloset = null;
+        closingUntil = 0;
+    }
+
+    // ---- Which hat ----
 
     /** The hat on the head now: its id, or "" for none. */
     public static String worn() {
@@ -189,6 +241,8 @@ public final class Hats {
         return n == null ? "" : n.trim();
     }
 
+    // ---- Putting it on ----
+
     /** A character is being loaded: hold learning until its outfit's hat is sorted. */
     static void loading() {
         armed = false;
@@ -199,7 +253,10 @@ public final class Hats {
         return step != Step.IDLE;
     }
 
-    /** The outfit is going on: put its hat on, or take the hat off, if that differs from now. */
+    /**
+     * The outfit is going on: put its hat on, or take the hat off, if that differs from now. From the wardrobe or the
+     * painter this starts at once, behind it; otherwise it waits for any open screen to close.
+     */
     public static void wear(Wardrobe.SavedSkin outfit) {
         if (!ModConfig.areWardrobeHatsEnabled || outfit == null || outfit.hatFree || !validId(outfit.hat) || outfit.hat == null || outfit.hat.equals(worn())) {
             armed = true;
@@ -208,6 +265,7 @@ public final class Hats {
         cancel();
         want = outfit.hat;
         armed = false;
+        coverWith(Minecraft.getInstance());
         go(Step.WAIT_CLEAR);
         Applier.say(want.isEmpty() ? "Taking the hat off for " + outfit.label + "." : "Putting on " + label(want) + " for " + outfit.label + ".");
     }
@@ -220,13 +278,17 @@ public final class Hats {
 
     private static void cancel() {
         if (step == Step.IDLE) return;
+        closeCloset(Minecraft.getInstance());
         restore();
         step = Step.IDLE;
+        cover = null;
     }
 
     private static void finish(String failure) {
+        closeCloset(Minecraft.getInstance());
         restore();
         step = Step.IDLE;
+        cover = null;
         armed = true;
         if (failure != null) Applier.say(failure);
     }
@@ -251,16 +313,20 @@ public final class Hats {
         LocalPlayer p = mc.player;
         if (p == null || mc.getConnection() == null || mc.gameMode == null) {
             step = Step.IDLE;
+            cover = null;
             armed = false;
             return;
         }
+        // the cover closed (Esc) partway: carry on with nothing to keep up
+        if (cover != null && mc.gui.screen() != cover) cover = null;
         ticks++;
         long since = System.currentTimeMillis() - stepAt;
         switch (step) {
             case IDLE -> {
                 // the closet opened by hand: note the hats in it
-                if (isCloset(mc.gui.screen())) {
-                    if (ticks % 10 == 0) recordMenu(((AbstractContainerScreen<?>) mc.gui.screen()).getMenu());
+                AbstractContainerMenu open = closet(mc);
+                if (open != null) {
+                    if (ticks % 10 == 0) recordMenu(open);
                 } else {
                     learn(mc);
                 }
@@ -270,28 +336,25 @@ public final class Hats {
                     scanDone(mc, "The hat closet did not open.");
                     return;
                 }
-                Screen sc = mc.gui.screen();
-                if (!isCloset(sc)) return;
-                if (ticks < 4) return; // let the items arrive
-                AbstractContainerMenu menu = ((AbstractContainerScreen<?>) sc).getMenu();
+                AbstractContainerMenu menu = closet(mc);
+                if (menu == null || ticks < 4) return; // let the items arrive
                 recordMenu(menu);
-                int chest = Math.max(0, menu.slots.size() - 36);
-                if (chest > 53 && "Next Page".equalsIgnoreCase(hatName(menu.getSlot(53).getItem())) && pages++ < 20) {
-                    click(mc, menu, 53);
-                    ticks = 0;
+                if (nextPage(mc, menu)) {
                     stepAt = System.currentTimeMillis();
                     return;
                 }
                 scanDone(mc, null);
             }
             case WAIT_CLEAR -> {
-                // wait for any open screen (the wardrobe, the character select) to close
-                if (mc.gui.screen() != null) {
-                    ticks = 0; // a second's quiet after it closes
-                    if (since > 120_000) finish(null);
-                    return;
+                if (cover == null) {
+                    // wait for any open screen (the character select, a chest) to close, then a second's quiet
+                    if (mc.gui.screen() != null) {
+                        ticks = 0;
+                        if (since > 120_000) finish(null);
+                        return;
+                    }
+                    if (ticks < 20) return;
                 }
-                if (ticks < 20) return;
                 pages = 0;
                 mc.getConnection().sendCommand("hat");
                 go(Step.WAIT_MENU);
@@ -301,10 +364,8 @@ public final class Hats {
                     finish("The hat closet did not open.");
                     return;
                 }
-                Screen sc = mc.gui.screen();
-                if (!(sc instanceof AbstractContainerScreen<?> cs) || sc.getTitle() == null || !MENU_TITLE.equals(sc.getTitle().getString().trim())) return;
-                if (ticks < 4) return; // let the items arrive
-                AbstractContainerMenu menu = cs.getMenu();
+                AbstractContainerMenu menu = closet(mc);
+                if (menu == null || ticks < 4) return; // let the items arrive
                 recordMenu(menu);
                 int chest = Math.max(0, menu.slots.size() - 36);
                 if (want.isEmpty()) { // "Remove Hat" is always the first option
@@ -319,15 +380,10 @@ public final class Hats {
                         return;
                     }
                 }
-                if (chest > 53 && "Next Page".equalsIgnoreCase(hatName(menu.getSlot(53).getItem())) && pages++ < 20) {
-                    click(mc, menu, 53);
-                    ticks = 0;
-                    return;
-                }
+                if (nextPage(mc, menu)) return;
                 StringBuilder seen = new StringBuilder();
                 for (int i = 0; i < chest; i++) if (!menu.getSlot(i).getItem().isEmpty()) seen.append(i).append("=").append(hatId(menu.getSlot(i).getItem())).append(" ");
                 WardrobeFeature.LOGGER.info("[Wardrobe] looking for {}; the closet holds {}", want, seen);
-                p.closeContainer();
                 finish("Could not find " + label(want) + " in your hats.");
             }
             case WAIT_ITEM -> {
@@ -335,7 +391,7 @@ public final class Hats {
                     finish("The hat did not arrive (is your inventory full?).");
                     return;
                 }
-                if (mc.gui.screen() != null) return;
+                if (closet(mc) != null) return; // the server closes it as it hands the hat over
                 int found = -1;
                 for (int i = 0; i < 36; i++) if (hatId(p.getInventory().getItem(i)).equals(want)) { found = i; break; }
                 if (found < 0) return;
@@ -380,7 +436,20 @@ public final class Hats {
         }
     }
 
+    /** Turn the closet to its next page, if there is one; true if it turned. */
+    private static boolean nextPage(Minecraft mc, AbstractContainerMenu menu) {
+        int chest = Math.max(0, menu.slots.size() - 36);
+        if (chest > 53 && "Next Page".equalsIgnoreCase(hatName(menu.getSlot(53).getItem())) && pages++ < 20) {
+            click(mc, menu, 53);
+            ticks = 0;
+            return true;
+        }
+        return false;
+    }
+
     private static void click(Minecraft mc, AbstractContainerMenu menu, int slot) {
+        // a pick closes the closet (the server does it): that closing mustn't close the wardrobe in front
+        if (slot != 53) closingUntil = System.currentTimeMillis() + 3000;
         mc.gameMode.handleContainerInput(menu.containerId, slot, 0, ContainerInput.PICKUP, mc.player);
     }
 
