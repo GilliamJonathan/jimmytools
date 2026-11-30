@@ -37,6 +37,11 @@ public class ModConfig {
     public static boolean isCharacterRevealEnabled = true;
 
     @SerialEntry
+    public static boolean isWardrobeEnabled = true;
+    @SerialEntry
+    public static boolean areWardrobeHatsEnabled = true;
+
+    @SerialEntry
     public static boolean areTransformationsEnabled = false;
     @SerialEntry
     public static boolean isTransformed = false;
@@ -135,6 +140,22 @@ public class ModConfig {
                                 .name(Component.literal("Play Character Reveal"))
                                 .description(OptionDescription.of(Component.literal("Plays a \"JOINS THE BATTLE!\" reveal when you pick a character on the custom screen. When off, the screen just slides away.")))
                                 .binding(true, () -> isCharacterRevealEnabled, newVal -> isCharacterRevealEnabled = newVal)
+                                .controller(BooleanControllerBuilder::create)
+                                .build())
+                        .build())
+                .group(OptionGroup.createBuilder()
+                        .name(Component.literal("Character Wardrobe"))
+                        .description(OptionDescription.of(Component.literal("Saved outfits for each of your characters.")))
+                        .option(Option.<Boolean>createBuilder()
+                                .name(Component.literal("Enable Character Wardrobe"))
+                                .description(OptionDescription.of(Component.literal("Right-click a character in /char (or run /wardrobe) to keep outfits for them: from a PNG, an image link or the paint screen. The chosen outfit is put on with /skin whenever you play that character.")))
+                                .binding(true, () -> isWardrobeEnabled, newVal -> isWardrobeEnabled = newVal)
+                                .controller(BooleanControllerBuilder::create)
+                                .build())
+                        .option(Option.<Boolean>createBuilder()
+                                .name(Component.literal("Hats Follow Outfits"))
+                                .description(OptionDescription.of(Component.literal("Each outfit remembers the hat worn with it, and puts it on (or takes it off) through /hat when that outfit goes on.")))
+                                .binding(true, () -> areWardrobeHatsEnabled, newVal -> areWardrobeHatsEnabled = newVal)
                                 .controller(BooleanControllerBuilder::create)
                                 .build())
                         .build())

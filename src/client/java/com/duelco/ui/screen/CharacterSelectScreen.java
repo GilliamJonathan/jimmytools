@@ -3,6 +3,7 @@ package com.duelco.ui.screen;
 import com.duelco.config.ModConfig;
 import com.duelco.mixin.client.SlotAccessor;
 import com.duelco.util.ServerUtils;
+import com.duelco.wardrobe.WardrobeFeature;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -186,6 +187,15 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         return index < 0 ? ItemStack.EMPTY : stacks.get(index);
     }
 
+    private int rememberTicks;
+
+    /** Every character's current skin is kept in their wardrobe. */
+    @Override
+    protected void containerTick() {
+        super.containerTick();
+        if (++rememberTicks % 10 == 0) WardrobeFeature.rememberAll(menu);
+    }
+
     // ---- Input ----
 
     /**
@@ -201,6 +211,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             if (profile != null) {
                 if (ModConfig.isCharacterRevealEnabled) CharacterReveal.start(stack.getHoverName().getString(), profile);
                 else CharacterReveal.startSlash();
+                WardrobeFeature.tileClicked(minecraft, stack, 0);
             }
         }
         // Snapshot the tiles before the client's guess at the click empties one; see layoutRoster
@@ -215,6 +226,10 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (CharacterReveal.isActive()) {
             CharacterReveal.skip();
+            return true;
+        }
+        // Right-click, which the server ignores, opens the hovered character's wardrobe
+        if (event.button() == 1 && hoveredSlot != null && WardrobeFeature.tileClicked(minecraft, stackOf(hoveredSlot), 1)) {
             return true;
         }
         return super.mouseClicked(event, doubleClick);
@@ -339,6 +354,10 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         List<Component> lines = getTooltipFromContainerItem(stack);
         for (int i = 1; i < lines.size(); i++) {
             hints.addAll(font.split(lines.get(i), columnWidth));
+        }
+        if (WardrobeFeature.enabled() && stack.has(DataComponents.PROFILE)) {
+            hints.add(Component.literal("Right-Click").withStyle(ChatFormatting.YELLOW)
+                    .append(Component.literal(" to change wardrobe").withStyle(ChatFormatting.GRAY)).getVisualOrderText());
         }
         hints = hints.subList(0, Mth.clamp(stageHeight / 40, 0, hints.size())); // at most a quarter of the stage
 

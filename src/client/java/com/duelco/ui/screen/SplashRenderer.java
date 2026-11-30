@@ -10,6 +10,7 @@ import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.PlayerModelType;
@@ -222,11 +223,17 @@ final class SplashRenderer {
     static void fighter(GuiGraphicsExtractor context, ResolvableProfile profile, float x, float chestY, float size, float maxSize,
                         float yaw, float victory, long now) {
         PlayerSkin skin = Minecraft.getInstance().playerSkinRenderCache().getOrDefault(profile).playerSkin();
-        Model.Simple model = model(skin.model());
+        fighter(context, skin.model(), skin.body().texturePath(), x, chestY, size, maxSize, yaw, victory, now);
+    }
+
+    /** The same fighter, for a skin texture that isn't a player's (the wardrobe's outfits and its "new outfit" figure). */
+    static void fighter(GuiGraphicsExtractor context, PlayerModelType type, Identifier texture, float x, float chestY, float size,
+                        float maxSize, float yaw, float victory, long now) {
+        Model.Simple model = model(type);
         pose(model.root(), victory, now);
         int x0 = Math.round(x - maxSize);
         int y1 = Math.round(chestY + (CHEST + 0.1f) * size); // vanilla stands the model 0.1 blocks above the area's bottom
-        context.skin(model, skin.body().texturePath(), size, -4f, yaw, -1.0625f,
+        context.skin(model, texture, size, -4f, yaw, -1.0625f,
                 x0, y1 - Math.round(2.6f * maxSize), x0 + Math.round(2f * maxSize), y1);
     }
 

@@ -4,6 +4,9 @@
 	"version": "${version}",
 	"name": "JimmyTools",
 	"description": "A mod full of QoL and utility features for LoM2.",
+	"contributors": [
+		"JoNation_"
+	],
 	"authors": [
 		"DuelistHeart"
 	],

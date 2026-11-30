@@ -16,6 +16,7 @@ import com.duelco.ui.screen.CharacterReveal;
 import com.duelco.ui.screen.ScreenHandler;
 import com.duelco.util.RenderUtils;
 import com.duelco.util.ServerUtils;
+import com.duelco.wardrobe.WardrobeFeature;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -52,6 +53,7 @@ public class JimmyToolsClient implements ClientModInitializer {
 		ModConfig.HANDLER.load();
 		registerKeybinds();
 		DataManager.loadData();
+		WardrobeFeature.init();
 
 		playerTabList = new PlayerTabList("player_tab_list");
 		characterTabList = new CharacterTabList("character_tab_list");
