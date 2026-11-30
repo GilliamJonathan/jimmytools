@@ -68,7 +68,7 @@ public final class PaintScreen extends Screen implements Hats.Stays {
     private Tool tool = Tool.PENCIL, beforePick = Tool.PENCIL;
     // the toggles start the same every time the painter opens
     private boolean outerLayer, showOuter = true, mirror = false, showHat = true;
-    /** The outfit's hat: an id, "" for none, null while not known; or left alone. Kept with the outfit as it changes. */
+    /** The outfit's hat: an id, "" for none, null while not known; or left alone. Kept with the outfit when it is saved. */
     private String hat;
     private boolean hatFree;
     private int colour = 0xFFE04040;
@@ -149,6 +149,13 @@ public final class PaintScreen extends Screen implements Hats.Stays {
             return;
         }
         if (asNew && source != null && label.equalsIgnoreCase(source.label)) label = label + " (copy)";
+        // nothing painted: no upload, just the hat (and name) kept with the outfit
+        if (!asNew && source != null && !canvas.changed() && Wardrobe.character(name).skins.contains(source)) {
+            source.label = label;
+            keepHat(source);
+            show("Saved.", 0x60E060);
+            return;
+        }
         Path file = WardrobeFeature.DIR.resolve("paint").resolve("outfit-" + System.currentTimeMillis() + ".png");
         try {
             canvas.write(file);
@@ -171,8 +178,12 @@ public final class PaintScreen extends Screen implements Hats.Stays {
             if (asNew || source == null || !c.skins.contains(source)) {
                 source = Wardrobe.add(name, skin, finalLabel, "paint");
                 keepHat(source);
-            } else if (Wardrobe.replace(c, source, skin, finalLabel)) {
-                Applier.chosenFor(c);
+            } else {
+                boolean chosen = Wardrobe.replace(c, source, skin, finalLabel);
+                source.hat = hat;
+                source.hatFree = hatFree;
+                Wardrobe.save();
+                if (chosen) Applier.chosenFor(c); // the new skin and its hat go on
             }
             outfitName.setValue(source.label);
             canvas.markSaved();
@@ -320,7 +331,7 @@ public final class PaintScreen extends Screen implements Hats.Stays {
                 case "n" -> () -> save(true);
                 default -> () -> save(false);
             };
-            out.add(new Btn(right, y, w, h, b[0], "s".equals(b[1]) && canvas.changed(), action));
+            out.add(new Btn(right, y, w, h, b[0], "s".equals(b[1]) && (canvas.changed() || hatChanged()), action));
             right -= 4;
         }
         return out;
@@ -351,7 +362,7 @@ public final class PaintScreen extends Screen implements Hats.Stays {
         return out;
     }
 
-    /** Step the hat: leave alone, no hat, then every hat owned. Kept with the outfit straight away (or on its first save). */
+    /** Step the hat: leave alone, no hat, then every hat owned. Kept with the outfit when it is saved. */
     private void cycleHat(int dir) {
         if (!ModConfig.areWardrobeHatsEnabled || busy) return;
         if (HatPicker.needsScan()) {
@@ -363,10 +374,14 @@ public final class PaintScreen extends Screen implements Hats.Stays {
         if (!hatFree) hat = next;
         showHat = true;
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.25f));
-        if (source != null) keepHat(source);
     }
 
-    /** Give an outfit the hat chosen here; if it's worn now, the hat goes on (or off) once the painter closes. */
+    /** Whether the hat picked here differs from the outfit's (unsaved). */
+    private boolean hatChanged() {
+        return source == null ? hat != null || hatFree : !java.util.Objects.equals(hat, source.hat) || hatFree != source.hatFree;
+    }
+
+    /** Give an outfit the hat picked here; if it's worn now, the hat goes on (or off) straight away. */
     private void keepHat(Wardrobe.SavedSkin outfit) {
         outfit.hat = hat;
         outfit.hatFree = hatFree;
@@ -676,7 +691,7 @@ public final class PaintScreen extends Screen implements Hats.Stays {
     @Override
     public void onClose() {
         long now = Util.getMillis();
-        if (canvas.changed() && now - escAt > 3000) {
+        if ((canvas.changed() || hatChanged()) && now - escAt > 3000) {
             escAt = now;
             show("Unsaved changes. Press Esc (or BACK) again to leave without saving.", RED);
             return;
