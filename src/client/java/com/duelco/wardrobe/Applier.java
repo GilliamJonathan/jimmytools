@@ -46,6 +46,11 @@ public final class Applier {
         return current;
     }
 
+    /** True from sending a /skin until the new skin has arrived (or a while has passed). */
+    public static boolean skinPending() {
+        return applying != null && System.currentTimeMillis() - applyingSince < 15_000;
+    }
+
     /** True once the character being played is known and its skin has arrived. */
     public static boolean ready() {
         return settled && !current.isBlank();

@@ -52,6 +52,8 @@ public final class Hats {
     private static String want; // "" for no hat
     private static long stepAt;
     private static int ticks, pages, swings;
+    /** /hat has been sent a second time for this run. */
+    private static boolean resent;
     private static int prevSelected = -1, swappedFrom = -1;
     private static float savedPitch = Float.NaN;
     /** Whether the hat closet has been read this session. */
@@ -344,16 +346,27 @@ public final class Hats {
                     }
                     if (ticks < 20) return;
                 }
+                // a /skin just sent refreshes the player when it lands, which drops any menu open by then: let it land
+                if (Applier.skinPending() && since < 10_000) {
+                    ticks = 0;
+                    return;
+                }
+                if (ticks < 10) return;
                 pages = 0;
+                resent = false;
                 mc.getConnection().sendCommand("hat");
                 go(Step.WAIT_MENU);
             }
             case WAIT_MENU -> {
-                if (since > 6000) {
+                if (since > 8000) {
                     finish("The hat closet did not open.");
                     return;
                 }
                 AbstractContainerMenu menu = closet(mc);
+                if (menu == null && since > 3000 && !resent) { // asked again, once, in case the first was lost
+                    resent = true;
+                    mc.getConnection().sendCommand("hat");
+                }
                 if (menu == null || ticks < 4) return; // let the items arrive
                 recordMenu(menu);
                 int chest = Math.max(0, menu.slots.size() - 36);
