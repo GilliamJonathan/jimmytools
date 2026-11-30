@@ -28,6 +28,8 @@ Outfits line up along the bottom like the character select roster.
 * ++f++ twice deletes the outfit shown.
 * The **?** figure at the end adds an outfit from a PNG file or an image link. You can also drop a PNG anywhere on
   the screen. Right-click the **?** to paint a new outfit from scratch.
+* *Save current look* (in the same panel) keeps the skin and hat you have on now as an outfit, handy after the
+  server's own skin editor or a hat change. It only works for the character you're playing.
 
 New pictures are uploaded to [MineSkin](https://mineskin.org) (unlisted) so the server can serve them. Without an
 account, MineSkin allows about ten uploads a minute.

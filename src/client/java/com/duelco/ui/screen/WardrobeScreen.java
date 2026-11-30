@@ -48,7 +48,7 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class WardrobeScreen extends Screen implements Hats.Stays {
     private static final int RED = SplashRenderer.RED, GOLD = SplashRenderer.GOLD, GREY = SplashRenderer.GREY;
-    private static final int PANEL_W = 240, PANEL_H = 140;
+    private static final int PANEL_W = 240, PANEL_H = 164;
     private static final Identifier NEW_OUTFIT = Identifier.fromNamespaceAndPath(WardrobeFeature.MOD_ID, "textures/entity/new_outfit.png");
 
     /** The P2 token's blue (the character select's P1 is red). */
@@ -282,8 +282,9 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
             else pickFile();
         }));
         out.add(new Btn(x + PANEL_W - 12 - 44, y + 85, 44, 18, "ADD", this::addLink));
-        out.add(new Btn(x + 12, y + 112, 96, 18, "", () -> variant = "slim".equals(variant) ? "classic" : "slim"));
-        out.add(new Btn(x + PANEL_W - 12 - 70, y + 112, 70, 18, "CANCEL", this::closePanel));
+        out.add(new Btn(x + 12, y + 110, PANEL_W - 24, 20, "SAVE CURRENT LOOK", this::saveCurrentLook));
+        out.add(new Btn(x + 12, y + 136, 96, 18, "", () -> variant = "slim".equals(variant) ? "classic" : "slim"));
+        out.add(new Btn(x + PANEL_W - 12 - 70, y + 136, 70, 18, "CANCEL", this::closePanel));
         return out;
     }
 
@@ -343,6 +344,39 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
         busy = true;
         show("Uploading", GOLD);
         MineSkin.fromFile(file, variant).whenComplete((skin, err) -> Minecraft.getInstance().execute(() -> done(skin, err, label, "file")));
+    }
+
+    /**
+     * Keep the look on now (the skin the server shows, say after its own skin editor, and the hat worn) as an outfit,
+     * under the name typed. It becomes the character's outfit, since it is what they wear. Only for the character being
+     * played: anyone else's look isn't on.
+     */
+    private void saveCurrentLook() {
+        if (busy) return;
+        if (!playingThis()) {
+            show("Play " + name + " first: this saves the look you have on.", RED);
+            return;
+        }
+        Textures.Skin own = Applier.ownSkin();
+        if (own == null) {
+            show("Your skin hasn't arrived yet.", RED);
+            return;
+        }
+        String label = nameOrAsk();
+        if (label.isEmpty()) return;
+        Wardrobe.Character c = character();
+        // the skin may be kept already (every skin worn is), under a made-up name: it takes this one
+        Wardrobe.SavedSkin s = null;
+        for (Wardrobe.SavedSkin k : c.skins) if (k.url.equals(own.url()) || Wardrobe.hash(k.url).equals(own.hash())) s = k;
+        if (s == null) s = Wardrobe.add(name, own, label, "look");
+        s.label = label;
+        s.hat = Hats.worn();
+        s.hatFree = false;
+        Wardrobe.choose(c, s);
+        closePanel();
+        layoutRoster();
+        feature(skins().indexOf(s));
+        show("Saved your current look as " + label + ".", 0x60E060);
     }
 
     private void addLink() {
