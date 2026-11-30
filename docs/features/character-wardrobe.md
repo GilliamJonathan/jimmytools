@@ -24,9 +24,8 @@ Outfits line up along the bottom like the character select roster.
 * **Hover** an outfit to show it on the stage. Drag the figure to turn it.
 * **Click** an outfit to wear it with that character. Click the worn one again to stop choosing one.
 * **Double-click** an outfit to choose it and play that character straight away (`/char <name>`).
-* **Right-click** an outfit to paint it (see below).
+* **Right-click** an outfit to paint it or change its hat (see below).
 * ++f++ twice deletes the outfit shown.
-* ++up++ / ++down++ (or the arrows by *HAT*, top right) change the outfit's hat. ++h++ leaves the hat alone with this outfit (see *Hats*).
 * The **?** figure at the end adds an outfit from a PNG file or an image link. You can also drop a PNG anywhere on
   the screen. Right-click the **?** to paint a new outfit from scratch.
 
@@ -42,8 +41,10 @@ A paint screen with the figure on the right and the flat skin layout on the left
 | ++b++ / ++e++ / ++g++ / ++i++ | Pencil, eraser (outer layer only), fill (stays inside one face), colour picker |
 | ++alt++ + click | Pick a colour, then go back to the tool you had |
 | ++tab++ | Switch between the base and outer layer |
-| ++o++ | Show or hide the outer layer |
-| ++m++ | Mirror strokes to the other arm or leg (on by default) |
+| ++o++ | Show or hide the outer layer (shown when the painter opens) |
+| ++m++ | Mirror strokes to the other arm or leg (off when the painter opens) |
+| ++h++ | Show or hide the hat |
+| ++up++ / ++down++ | Change the outfit's hat |
 | ++ctrl+z++ / ++ctrl+y++ | Undo / redo |
 | ++ctrl+s++ | Save |
 | Right-drag / middle-drag / wheel | Turn / move / zoom the figure |
@@ -61,9 +62,9 @@ or you choose it in the wardrobe), the mod opens the server's hat closet (`/hat`
    player is in the way.
 3. Puts your held item and view back.
 
-The figure on the stage wears each outfit's hat. To pick one, use the *HAT* picker: leave alone, no hat, then every hat you own. The first time, it opens `/hat` for a moment to see which hats you have; *Look through /hat again* refreshes the list after you get a new one. Opening `/hat` yourself also updates it.
+The wardrobe's figure wears each outfit's hat. To change it, open the painter (right-click the outfit) and use the *HAT* panel under the skin map: leave alone, no hat, then every hat you own. The first time, it opens `/hat` for a moment to see which hats you have; *Refresh hat list* reads it again after you get a new one. Opening `/hat` yourself also updates it.
 
-Press ++h++ on an outfit to leave your hat alone with it. Turn hats off altogether under *Config →
+Choose *Leave alone* to have an outfit never change your hat. Turn hats off altogether under *Config →
 CharacterSelect → Hats Follow Outfits*.
 
 ## Files

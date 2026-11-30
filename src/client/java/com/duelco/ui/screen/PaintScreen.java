@@ -1,5 +1,6 @@
 package com.duelco.ui.screen;
 
+import com.duelco.config.ModConfig;
 import com.duelco.wardrobe.*;
 
 import net.fabricmc.loader.api.FabricLoader;
@@ -10,11 +11,14 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
+import net.minecraft.world.item.ItemStack;
 
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -33,6 +37,8 @@ import java.util.Locale;
 public final class PaintScreen extends Screen {
     private static final int RED = SplashRenderer.RED, GOLD = SplashRenderer.GOLD, GREY = SplashRenderer.GREY;
     private static final int HEADER = 24, BAR = 24, LEFT_W = 112;
+    /** The hat panel under the skin map, and the right column's least width (for it). */
+    private static final int HAT_H = 50, COL_MIN = 120;
     private static final int[] PALETTE = {
             0xFF000000, 0xFF404040, 0xFF808080, 0xFFC0C0C0, 0xFFFFFFFF, 0xFF5A3A22, 0xFF8B5A2B, 0xFFC68642, 0xFFE0AC69, 0xFFF1C27D,
             0xFFB02020, 0xFFE04040, 0xFFE07020, 0xFFF0C030, 0xFF40A040, 0xFF206030, 0xFF30A0C0, 0xFF2050B0, 0xFF6040A0, 0xFFC050A0};
@@ -60,7 +66,13 @@ public final class PaintScreen extends Screen {
     private boolean busy = true;
 
     private Tool tool = Tool.PENCIL, beforePick = Tool.PENCIL;
-    private boolean outerLayer, showOuter, mirror = true;
+    // the toggles start the same every time the painter opens
+    private boolean outerLayer, showOuter = true, mirror = false, showHat = true;
+    /** The outfit's hat: an id, "" for none, null while not known; or left alone. Kept with the outfit as it changes. */
+    private String hat;
+    private boolean hatFree;
+    /** Away reading the hat closet: the canvas is kept for coming back. */
+    private boolean scanning;
     private int colour = 0xFFE04040;
     private float hue, sat, val;
     private final ArrayDeque<Integer> recent = new ArrayDeque<>();
@@ -76,7 +88,7 @@ public final class PaintScreen extends Screen {
     private boolean settingHex;
 
     // layout, worked out every frame
-    private int vx0, vy0, vx1, vy1, mapX, mapY, cell, svX, svY, svS, hueY, swatchY;
+    private int vx0, vy0, vx1, vy1, mapX, mapY, cell, svX, svY, svS, hueY, swatchY, colW, hatY;
     private List<PaintFigure.Quad> quads = List.of();
     private PaintFigure.View view;
 
@@ -85,6 +97,8 @@ public final class PaintScreen extends Screen {
         this.name = Wardrobe.clean(name);
         this.source = source;
         this.slim = source != null && "slim".equals(source.model);
+        this.hat = source == null ? null : source.hat;
+        this.hatFree = source != null && source.hatFree;
         setColour(colour);
         load();
     }
@@ -158,6 +172,7 @@ public final class PaintScreen extends Screen {
             Wardrobe.Character c = Wardrobe.character(name);
             if (asNew || source == null || !c.skins.contains(source)) {
                 source = Wardrobe.add(name, skin, finalLabel, "paint");
+                keepHat(source);
             } else if (Wardrobe.replace(c, source, skin, finalLabel)) {
                 Applier.chosenFor(c);
             }
@@ -214,11 +229,14 @@ public final class PaintScreen extends Screen {
     // ---------------------------------------------------------------- layout
 
     private void layout() {
-        int mapRoom = Math.min((width - LEFT_W - 160) / 64, (height - HEADER - BAR - 30) / 64);
+        // right column: the skin map, the hat panel under it, then the keys
+        int mapRoom = Math.min((width - LEFT_W - 160) / 64, (height - HEADER - BAR - 30 - HAT_H) / 64);
         cell = Mth.clamp(mapRoom, 1, 4);
         int mapSize = 64 * cell;
-        mapX = width - 10 - mapSize;
+        colW = Math.max(mapSize, COL_MIN);
+        mapX = width - 10 - colW;
         mapY = HEADER + 16;
+        hatY = mapY + mapSize + 16;
         vx0 = LEFT_W + 14;
         vx1 = mapX - 12;
         vy0 = HEADER + 4;
@@ -320,6 +338,69 @@ public final class PaintScreen extends Screen {
         outfitName.setX(right - w);
         outfitName.setY(height - BAR + 4);
         outfitName.setWidth(w);
+    }
+
+    // ---------------------------------------------------------------- the hat
+
+    /** The hat panel: shown/hidden, the arrows either side of the hat's name, and a refresh of the hat list. */
+    private List<Btn> hatButtons() {
+        if (!ModConfig.areWardrobeHatsEnabled) return List.of();
+        List<Btn> out = new ArrayList<>();
+        out.add(new Btn(mapX + colW - 52, hatY, 52, 12, showHat ? "SHOWN" : "HIDDEN", showHat, () -> showHat = !showHat));
+        out.add(new Btn(mapX, hatY + 16, 16, 16, "<", false, () -> cycleHat(-1)));
+        out.add(new Btn(mapX + colW - 16, hatY + 16, 16, 16, ">", false, () -> cycleHat(1)));
+        out.add(new Btn(mapX, hatY + 36, colW, 10, "REFRESH HAT LIST", false, this::scanHats));
+        return out;
+    }
+
+    /** Step the hat: leave alone, no hat, then every hat owned. Kept with the outfit straight away (or on its first save). */
+    private void cycleHat(int dir) {
+        if (!ModConfig.areWardrobeHatsEnabled || busy) return;
+        if (HatPicker.needsScan()) {
+            scanHats();
+            return;
+        }
+        String next = HatPicker.next(hat, hatFree, dir);
+        hatFree = HatPicker.FREE.equals(next);
+        if (!hatFree) hat = next;
+        showHat = true;
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.25f));
+        if (source != null) keepHat(source);
+    }
+
+    /** Give an outfit the hat chosen here; if it's worn now, the hat goes on (or off) once the painter closes. */
+    private void keepHat(Wardrobe.SavedSkin outfit) {
+        outfit.hat = hat;
+        outfit.hatFree = hatFree;
+        Wardrobe.save();
+        Wardrobe.Character c = Wardrobe.character(name);
+        boolean playing = Applier.ready() && Wardrobe.key(Applier.current()).equals(Wardrobe.key(name));
+        if (playing && outfit.url.equals(c.chosenUrl)) Hats.wear(outfit);
+    }
+
+    /** Read the hat closet for the hats owned, then come back here (the painting is kept). */
+    private void scanHats() {
+        if (busy) return;
+        scanning = true;
+        Hats.scan(() -> {
+            scanning = false;
+            Minecraft.getInstance().gui.setScreen(this);
+        });
+    }
+
+    private void drawHatPanel(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        List<Btn> buttons = hatButtons();
+        if (buttons.isEmpty()) return;
+        g.text(font, Component.literal("HAT").withStyle(ChatFormatting.BOLD), mapX, hatY + 2, GOLD, true);
+        Btn toggle = buttons.get(0), left = buttons.get(1), right = buttons.get(2), refresh = buttons.get(3);
+        button(g, toggle, mouseX, mouseY);
+        g.fill(left.x() + left.w(), left.y(), right.x(), right.y() + right.h(), 0xD0000000);
+        String label = font.plainSubstrByWidth(HatPicker.label(hat, hatFree), right.x() - left.x() - left.w() - 6);
+        g.text(font, label, (left.x() + left.w() + right.x() - font.width(label)) / 2, left.y() + 4, hatFree || hat == null ? GREY : -1, true);
+        button(g, left, mouseX, mouseY);
+        button(g, right, mouseX, mouseY);
+        MutableComponent r = Component.literal(refresh.label()).withStyle(refresh.over(mouseX, mouseY) ? ChatFormatting.GOLD : ChatFormatting.DARK_GRAY);
+        g.text(font, r, refresh.x() + (refresh.w() - font.width(r)) / 2, refresh.y() + 1, -1, true);
     }
 
     private void pickTool(Tool t) {
@@ -461,6 +542,7 @@ public final class PaintScreen extends Screen {
         if (button == 0) {
             for (Btn b : leftButtons()) if (b.over(mx, my)) { b.action().run(); return true; }
             for (Btn b : barButtons()) if (b.over(mx, my)) { b.action().run(); return true; }
+            for (Btn b : hatButtons()) if (b.over(mx, my)) { b.action().run(); return true; }
             if (mx >= svX && mx < svX + svS && my >= svY && my < svY + svS) { drag = Drag.SV; dragColour(mx, my); return true; }
             if (mx >= svX && mx < svX + svS && my >= hueY && my < hueY + 10) { drag = Drag.HUE; dragColour(mx, my); return true; }
             int sw = swatchAt(mx, my);
@@ -587,6 +669,9 @@ public final class PaintScreen extends Screen {
             case 258 -> toggleLayer(); // Tab
             case 79 -> showOuter = !showOuter; // O
             case 77 -> mirror = !mirror; // M
+            case 72 -> showHat = !showHat; // H
+            case 265 -> cycleHat(-1); // up arrow
+            case 264 -> cycleHat(1); // down arrow
             case 82 -> resetView(); // R
             default -> {
                 return super.keyPressed(event);
@@ -608,7 +693,7 @@ public final class PaintScreen extends Screen {
 
     @Override
     public void removed() {
-        canvas.close();
+        if (!scanning) canvas.close();
         super.removed();
     }
 
@@ -660,7 +745,11 @@ public final class PaintScreen extends Screen {
         figure.showOuter(slim, outerLayer || showOuter);
         quads = figure.project(slim, view);
         g.enableScissor(vx0, vy0, vx1, vy1);
-        figure.draw(g, slim, canvas.id, view);
+        // with a hat, the whole figure is drawn wearing it (the same pose and view, so painting still lines up)
+        ItemStack hatStack = showHat ? HatPicker.shown(name, hat, hatFree) : ItemStack.EMPTY;
+        if (hatStack.isEmpty() || !WardrobeFigure.drawPainter(g, canvas.id, slim, outerLayer || showOuter, hatStack, view)) {
+            figure.draw(g, slim, canvas.id, view);
+        }
         g.disableScissor();
         // the pixel under the mouse, on the figure or on the map, shown on the figure
         g.nextStratum();
@@ -727,8 +816,10 @@ public final class PaintScreen extends Screen {
             }
             g.text(font, place(px, py), mapX, mapY + size + 4, GREY, true);
         }
-        int ky = mapY + size + 16;
-        String[] keys = {"B pencil · E eraser · G fill", "I or Alt-click pick colour", "Tab layer · O outer · M mirror", "Ctrl+Z undo · Ctrl+Y redo"};
+        drawHatPanel(g, mouseX, mouseY);
+        int ky = hatY + (hatButtons().isEmpty() ? 0 : HAT_H);
+        String[] keys = {"B pencil · E eraser", "G fill · I pick colour", "Alt-click picks too", "Tab layer · O outer", "M mirror · H hat",
+                "↑↓ change hat", "Ctrl+Z/Y undo/redo"};
         for (String k : keys) {
             if (ky + 9 > height - BAR - 2) break;
             g.text(font, k, mapX, ky, 0xFF707080, false);

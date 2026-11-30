@@ -422,95 +422,11 @@ public final class WardrobeScreen extends Screen {
         Minecraft.getInstance().gui.setScreen(new PaintScreen(name, isNew(i) ? null : skins().get(i)));
     }
 
-    // ---------------------------------------------------------------- hats
-
-    /** Leave the hat alone, in the hat picker's list. */
-    private static final String HAT_FREE = "\u0000free";
-    /** The hat closet is read once a session (or on asking), the first time the picker is used. */
-    private static boolean hatsScanned;
-
-    /** What the stage figure wears with an outfit: its hat, or the hat on now when the outfit leaves it alone. */
+    /** What the stage figure wears with an outfit (its hat is picked in the painter). */
     private ItemStack hatShown(Wardrobe.SavedSkin s) {
-        if (!ModConfig.areWardrobeHatsEnabled) return ItemStack.EMPTY;
-        if (s.hatFree) {
-            Minecraft mc = Minecraft.getInstance();
-            return playingThis() && mc.player != null ? mc.player.getItemBySlot(EquipmentSlot.HEAD) : ItemStack.EMPTY;
-        }
-        return Hats.validId(s.hat) ? Hats.stack(s.hat) : ItemStack.EMPTY;
+        return HatPicker.shown(name, s.hat, s.hatFree);
     }
 
-    private String hatChoice(Wardrobe.SavedSkin s) {
-        if (s.hatFree) return "Leave alone";
-        if (s.hat == null || !Hats.validId(s.hat)) return "Not known yet";
-        return s.hat.isEmpty() ? "No hat" : Hats.label(s.hat);
-    }
-
-    /** Step the featured outfit's hat through: leave alone, no hat, then every hat owned. */
-    private void cycleHat(int dir) {
-        if (isNew(featured()) || busy) return;
-        if (Wardrobe.hats().isEmpty() && !hatsScanned) {
-            scanHats();
-            return;
-        }
-        Wardrobe.SavedSkin s = skins().get(featured());
-        List<String> options = new ArrayList<>();
-        options.add(HAT_FREE);
-        options.add("");
-        options.addAll(Hats.known());
-        if (Hats.validId(s.hat) && s.hat != null && !options.contains(s.hat)) options.add(s.hat);
-        int now = s.hatFree ? 0 : s.hat == null || !Hats.validId(s.hat) ? -1 : options.indexOf(s.hat);
-        String next = options.get(Math.floorMod(now + dir, options.size()));
-        s.hatFree = HAT_FREE.equals(next);
-        if (!s.hatFree) s.hat = next;
-        Wardrobe.save();
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.25f));
-        // worn now? the hat goes on (or off) once this screen closes
-        if (s.url.equals(character().chosenUrl) && playingThis()) Hats.wear(s);
-    }
-
-    /** Read the hat closet for the hats owned, then come back to this outfit. */
-    private void scanHats() {
-        hatsScanned = true;
-        String url = isNew(featured()) ? null : skins().get(featured()).url;
-        String who = name;
-        Hats.scan(() -> Minecraft.getInstance().gui.setScreen(new WardrobeScreen(who, url)));
-    }
-
-    /** The hat picker, top right of the stage: arrows either side of the hat's name, and a refresh under it. */
-    private List<Btn> hatButtons() {
-        if (adding || isNew(featured()) || !ModConfig.areWardrobeHatsEnabled) return List.of();
-        String choice = hatChoice(skins().get(featured()));
-        int w = Math.max(110, font.width(choice) + 44), right = width - 16, y = 32;
-        List<Btn> out = new ArrayList<>();
-        out.add(new Btn(right - w, y + 10, 16, 16, "<", () -> cycleHat(-1)));
-        out.add(new Btn(right - 16, y + 10, 16, 16, ">", () -> cycleHat(1)));
-        out.add(new Btn(right - w, y + 28, w, 12, "LOOK THROUGH /HAT AGAIN", this::scanHats));
-        return out;
-    }
-
-    private void drawHatPicker(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        List<Btn> buttons = hatButtons();
-        if (buttons.isEmpty()) return;
-        Btn left = buttons.get(0), right = buttons.get(1), refresh = buttons.get(2);
-        int x0 = left.x(), x1 = right.x() + right.w();
-        SplashRenderer.skewFill(g, x0 - 6, left.y() - 12, x1 + 4, refresh.y() + refresh.h() + 3, 0.3f, 0xB0000000, 0xD0000000);
-        g.text(font, Component.literal("HAT").withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC), x0, left.y() - 10, GOLD, true);
-        g.text(font, Component.literal("↑↓").withStyle(ChatFormatting.DARK_GRAY), x1 - font.width("↑↓"), left.y() - 10, -1, true);
-        String choice = hatChoice(skins().get(featured()));
-        g.text(font, choice, (x0 + 16 + right.x() - font.width(choice)) / 2, left.y() + 4, skins().get(featured()).hatFree ? GREY : -1, true);
-        for (Btn b : buttons) {
-            boolean over = b.over(mouseX, mouseY);
-            if (b == refresh) {
-                MutableComponent t = Component.literal(b.label()).withStyle(over ? ChatFormatting.GOLD : ChatFormatting.DARK_GRAY);
-                g.text(font, t, b.x() + (b.w() - font.width(t)) / 2, b.y() + 2, -1, true);
-                continue;
-            }
-            g.fill(b.x() - 1, b.y() - 1, b.x() + b.w() + 1, b.y() + b.h() + 1, over ? GOLD : 0xFF000000);
-            g.fill(b.x(), b.y(), b.x() + b.w(), b.y() + b.h(), over ? 0xFF2A1A10 : RED);
-            MutableComponent t = Component.literal(b.label()).withStyle(ChatFormatting.BOLD);
-            g.text(font, t, b.x() + (b.w() - font.width(t)) / 2 + 1, b.y() + 4, -1, true);
-        }
-    }
 
     private void remove(int i) {
         if (isNew(i)) return;
@@ -531,7 +447,6 @@ public final class WardrobeScreen extends Screen {
             super.mouseClicked(event, doubleClick); // the link box takes its own clicks
             return true;
         }
-        if (event.button() == 0) for (Btn b : hatButtons()) if (b.over(mx, my)) { b.action().run(); return true; }
         int t = tileAt(mx, my);
         if (t >= 0) {
             feature(t);
@@ -592,14 +507,6 @@ public final class WardrobeScreen extends Screen {
             }
             return true;
         }
-        if (event.key() == 72 && !isNew(featured())) { // H: the hat follows this outfit, or is left alone
-            Wardrobe.SavedSkin s = skins().get(featured());
-            s.hatFree = !s.hatFree;
-            Wardrobe.save();
-            return true;
-        }
-        if (event.key() == 265) { cycleHat(-1); return true; } // up arrow: the hat picker
-        if (event.key() == 264) { cycleHat(1); return true; } // down arrow
         if (event.key() == 263) { feature(featured() - 1); return true; } // left arrow
         if (event.key() == 262) { feature(featured() + 1); return true; } // right arrow
         if (event.key() == 257 || event.key() == 335) { wear(featured()); return true; } // Enter wears it
@@ -629,7 +536,6 @@ public final class WardrobeScreen extends Screen {
         extractStage(g, now);
         extractHeader(g, now);
         extractStrip(g, now, mx, my);
-        drawHatPicker(g, mx, my);
         if (adding) drawPanel(g, mouseX, mouseY);
         super.extractRenderState(g, mouseX, mouseY, delta); // the link box, over the panel
     }
@@ -693,8 +599,7 @@ public final class WardrobeScreen extends Screen {
             if (!playingThis()) hints.add("Double-click to play " + name + " in it");
             if (deleting == f && Util.getMillis() - deletingAt < 4000) hints.add("§c§lPress " + key + " again to delete this outfit");
             else hints.add(key + " to begin outfit deletion");
-            hints.add("Right-click to paint this outfit");
-            if (ModConfig.areWardrobeHatsEnabled) hints.add("↑/↓ to change hat, H to " + (s.hatFree ? "let the hat follow this outfit" : "leave the hat alone"));
+            hints.add("Right-click to paint this outfit or change its hat");
         }
         int hintsTop = stripTop - 12 - hints.size() * 10;
         if (!hints.isEmpty()) {

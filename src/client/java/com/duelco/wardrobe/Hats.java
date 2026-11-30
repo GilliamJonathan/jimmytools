@@ -52,6 +52,8 @@ public final class Hats {
     private static boolean armed;
     /** Run once a look through the closet is done (reopens the wardrobe). */
     private static Runnable afterScan;
+    /** Whether the hat closet has been read this session. */
+    private static boolean scanned;
     /** The hat items seen this session, by id: drawn as they are, rather than rebuilt from the saved model. */
     private static final Map<String, ItemStack> SEEN = new HashMap<>();
 
@@ -84,6 +86,11 @@ public final class Hats {
         return sc instanceof AbstractContainerScreen<?> && sc.getTitle() != null && MENU_TITLE.equals(sc.getTitle().getString().trim());
     }
 
+    /** Whether the hat closet has been read this session (by {@link #scan}). */
+    public static boolean scanned() {
+        return scanned;
+    }
+
     /** Every hat known, by name. */
     public static List<String> known() {
         List<String> ids = new ArrayList<>(Wardrobe.hats().keySet());
@@ -113,13 +120,14 @@ public final class Hats {
         if (mc.getConnection() == null || mc.player == null) return;
         cancel();
         afterScan = after;
+        scanned = true;
         pages = 0;
         mc.gui.setScreen(null);
         mc.getConnection().sendCommand("hat");
         go(Step.SCAN);
     }
 
-    private static void scanned(Minecraft mc, String failure) {
+    private static void scanDone(Minecraft mc, String failure) {
         step = Step.IDLE;
         if (mc.player != null && isCloset(mc.gui.screen())) mc.player.closeContainer();
         if (failure != null) Applier.say(failure);
@@ -259,7 +267,7 @@ public final class Hats {
             }
             case SCAN -> {
                 if (since > 8000) {
-                    scanned(mc, "The hat closet did not open.");
+                    scanDone(mc, "The hat closet did not open.");
                     return;
                 }
                 Screen sc = mc.gui.screen();
@@ -274,7 +282,7 @@ public final class Hats {
                     stepAt = System.currentTimeMillis();
                     return;
                 }
-                scanned(mc, null);
+                scanDone(mc, null);
             }
             case WAIT_CLEAR -> {
                 // wait for any open screen (the wardrobe, the character select) to close
