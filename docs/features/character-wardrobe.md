@@ -25,7 +25,7 @@ Outfits line up along the bottom like the character select roster.
 * **Click** an outfit to wear it with that character. Click the worn one again to stop choosing one.
 * **Right-click** an outfit to paint it (see below).
 * ++f++ twice deletes the outfit shown.
-* ++h++ chooses whether the outfit's hat follows it (see *Hats*).
+* ++up++ / ++down++ (or the arrows by *HAT*, top right) change the outfit's hat. ++h++ leaves the hat alone with this outfit (see *Hats*).
 * The **?** figure at the end adds an outfit from a PNG file or an image link. You can also drop a PNG anywhere on
   the screen. Right-click the **?** to paint a new outfit from scratch.
 
@@ -59,6 +59,8 @@ or you choose it in the wardrobe), the mod opens the server's hat closet (`/hat`
 2. Puts the hat into your hand, then left-clicks the air to wear it. It looks up for a moment if a block or a
    player is in the way.
 3. Puts your held item and view back.
+
+The figure on the stage wears each outfit's hat. To pick one, use the *HAT* picker: leave alone, no hat, then every hat you own. The first time, it opens `/hat` for a moment to see which hats you have; *Look through /hat again* refreshes the list after you get a new one. Opening `/hat` yourself also updates it.
 
 Press ++h++ on an outfit to leave your hat alone with it. Turn hats off altogether under *Config →
 CharacterSelect → Hats Follow Outfits*.

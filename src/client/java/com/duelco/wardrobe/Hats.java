@@ -14,8 +14,15 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.phys.HitResult;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Each outfit remembers the hat worn with it, and puts it on (or takes it off) when the outfit goes on.
@@ -33,7 +40,7 @@ public final class Hats {
     private static final Identifier INVISIBLE = Identifier.fromNamespaceAndPath("lom", "invisible");
     private static final String MENU_TITLE = "Wardrobe";
 
-    private enum Step { IDLE, WAIT_CLEAR, WAIT_MENU, WAIT_ITEM, AIM, WAIT_WORN }
+    private enum Step { IDLE, WAIT_CLEAR, WAIT_MENU, WAIT_ITEM, AIM, WAIT_WORN, SCAN }
 
     private static Step step = Step.IDLE;
     private static String want; // "" for no hat
@@ -43,8 +50,83 @@ public final class Hats {
     private static float savedPitch = Float.NaN;
     /** False from a character load until the outfit's hat has been put on: no learning meanwhile. */
     private static boolean armed;
+    /** Run once a look through the closet is done (reopens the wardrobe). */
+    private static Runnable afterScan;
+    /** The hat items seen this session, by id: drawn as they are, rather than rebuilt from the saved model. */
+    private static final Map<String, ItemStack> SEEN = new HashMap<>();
 
     private Hats() {}
+
+    // ---- The hats owned ----
+
+    /** Keep a closet icon (or a hat item in the inventory) in the list of hats. */
+    private static void record(ItemStack s) {
+        String id = hatId(s);
+        if (!id.startsWith("hat-")) return; // the closet's own buttons, and anything that isn't a hat
+        SEEN.put(id, s.copyWithCount(1));
+        String name = hatName(s);
+        Identifier model = s.get(DataComponents.ITEM_MODEL);
+        Wardrobe.HatInfo info = Wardrobe.hats().get(id);
+        if (info != null && info.name.equals(name) && (model == null || info.model.equals(model.toString()))) return;
+        if (info == null) info = new Wardrobe.HatInfo();
+        info.name = name;
+        if (model != null) info.model = model.toString();
+        Wardrobe.hats().put(id, info);
+        Wardrobe.save();
+    }
+
+    private static void recordMenu(AbstractContainerMenu menu) {
+        int chest = Math.max(0, menu.slots.size() - 36);
+        for (int i = 0; i < chest; i++) record(menu.getSlot(i).getItem());
+    }
+
+    private static boolean isCloset(Screen sc) {
+        return sc instanceof AbstractContainerScreen<?> && sc.getTitle() != null && MENU_TITLE.equals(sc.getTitle().getString().trim());
+    }
+
+    /** Every hat known, by name. */
+    public static List<String> known() {
+        List<String> ids = new ArrayList<>(Wardrobe.hats().keySet());
+        ids.sort(Comparator.comparing(Hats::label, String.CASE_INSENSITIVE_ORDER));
+        return ids;
+    }
+
+    /** A hat to draw on the wardrobe's figure: the item itself if seen this session, else one rebuilt from its model. */
+    public static ItemStack stack(String id) {
+        if (id == null || id.isEmpty()) return ItemStack.EMPTY;
+        ItemStack seen = SEEN.get(id);
+        if (seen != null) return seen;
+        Wardrobe.HatInfo info = Wardrobe.hats().get(id);
+        Identifier model = info == null || info.model.isEmpty() ? null : Identifier.tryParse(info.model);
+        if (model == null) return ItemStack.EMPTY;
+        ItemStack s = new ItemStack(Items.PAPER);
+        s.set(DataComponents.ITEM_MODEL, model);
+        return s;
+    }
+
+    /**
+     * Look through the hat closet for every hat owned: opens /hat, reads each page, closes it, then runs {@code after}.
+     * The screen open now is closed first (the closet takes its place).
+     */
+    public static void scan(Runnable after) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() == null || mc.player == null) return;
+        cancel();
+        afterScan = after;
+        pages = 0;
+        mc.gui.setScreen(null);
+        mc.getConnection().sendCommand("hat");
+        go(Step.SCAN);
+    }
+
+    private static void scanned(Minecraft mc, String failure) {
+        step = Step.IDLE;
+        if (mc.player != null && isCloset(mc.gui.screen())) mc.player.closeContainer();
+        if (failure != null) Applier.say(failure);
+        Runnable after = afterScan;
+        afterScan = null;
+        if (after != null) after.run();
+    }
 
     /** The hat on the head now: its id, or "" for none. */
     public static String worn() {
@@ -58,7 +140,7 @@ public final class Hats {
      * SneakyItems key ("hat-CowboyHat") kept in the item's custom data, else its model. Not the name: the
      * server renames every worn hat "Select an option".
      */
-    static String hatId(ItemStack s) {
+    public static String hatId(ItemStack s) {
         if (s == null || s.isEmpty()) return "";
         Identifier model = s.get(DataComponents.ITEM_MODEL);
         if (INVISIBLE.equals(model)) return "";
@@ -83,9 +165,11 @@ public final class Hats {
         return id == null || id.isEmpty() || id.startsWith("hat-") || id.startsWith("model:") || id.startsWith("item:");
     }
 
-    /** A readable name for a hat id: "hat-CowboyHat" is "Cowboy Hat". */
+    /** A readable name for a hat id: its name in the closet, else made from the id ("hat-CowboyHat" is "Cowboy Hat"). */
     public static String label(String id) {
         if (id == null || id.isEmpty()) return "no hat";
+        Wardrobe.HatInfo info = Wardrobe.hats().get(id);
+        if (info != null && !info.name.isEmpty()) return info.name;
         String s = id.startsWith("hat-") ? id.substring(4) : id.startsWith("model:") ? id.substring(id.lastIndexOf('/') + 1) : id;
         s = s.replace('_', ' ').replaceAll("([a-z])([A-Z0-9])", "$1 $2").trim();
         return s.isEmpty() ? id : s;
@@ -108,7 +192,7 @@ public final class Hats {
     }
 
     /** The outfit is going on: put its hat on, or take the hat off, if that differs from now. */
-    static void wear(Wardrobe.SavedSkin outfit) {
+    public static void wear(Wardrobe.SavedSkin outfit) {
         if (!ModConfig.areWardrobeHatsEnabled || outfit == null || outfit.hatFree || !validId(outfit.hat) || outfit.hat == null || outfit.hat.equals(worn())) {
             armed = true;
             return;
@@ -165,7 +249,33 @@ public final class Hats {
         ticks++;
         long since = System.currentTimeMillis() - stepAt;
         switch (step) {
-            case IDLE -> learn(mc);
+            case IDLE -> {
+                // the closet opened by hand: note the hats in it
+                if (isCloset(mc.gui.screen())) {
+                    if (ticks % 10 == 0) recordMenu(((AbstractContainerScreen<?>) mc.gui.screen()).getMenu());
+                } else {
+                    learn(mc);
+                }
+            }
+            case SCAN -> {
+                if (since > 8000) {
+                    scanned(mc, "The hat closet did not open.");
+                    return;
+                }
+                Screen sc = mc.gui.screen();
+                if (!isCloset(sc)) return;
+                if (ticks < 4) return; // let the items arrive
+                AbstractContainerMenu menu = ((AbstractContainerScreen<?>) sc).getMenu();
+                recordMenu(menu);
+                int chest = Math.max(0, menu.slots.size() - 36);
+                if (chest > 53 && "Next Page".equalsIgnoreCase(hatName(menu.getSlot(53).getItem())) && pages++ < 20) {
+                    click(mc, menu, 53);
+                    ticks = 0;
+                    stepAt = System.currentTimeMillis();
+                    return;
+                }
+                scanned(mc, null);
+            }
             case WAIT_CLEAR -> {
                 // wait for any open screen (the wardrobe, the character select) to close
                 if (mc.gui.screen() != null) {
@@ -187,6 +297,7 @@ public final class Hats {
                 if (!(sc instanceof AbstractContainerScreen<?> cs) || sc.getTitle() == null || !MENU_TITLE.equals(sc.getTitle().getString().trim())) return;
                 if (ticks < 4) return; // let the items arrive
                 AbstractContainerMenu menu = cs.getMenu();
+                recordMenu(menu);
                 int chest = Math.max(0, menu.slots.size() - 36);
                 if (want.isEmpty()) { // "Remove Hat" is always the first option
                     click(mc, menu, 0);

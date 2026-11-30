@@ -52,10 +52,18 @@ public final class Wardrobe {
         public String servedAs = "";
     }
 
+    public static final class HatInfo {
+        public String name = "";
+        /** The item_model the hat is drawn with. */
+        public String model = "";
+    }
+
     public static final class Data {
         public Map<String, Character> characters = new LinkedHashMap<>();
         /** The character played last: the server brings it back on login without naming it. */
         public String lastCharacter = "";
+        /** Every hat seen in the hat closet, by id: its name and model, for the hat picker and the stage. */
+        public Map<String, HatInfo> hats = new LinkedHashMap<>();
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -71,6 +79,7 @@ public final class Wardrobe {
             if (loaded != null) {
                 if (loaded.characters == null) loaded.characters = new LinkedHashMap<>();
                 if (loaded.lastCharacter == null) loaded.lastCharacter = "";
+                if (loaded.hats == null) loaded.hats = new LinkedHashMap<>();
                 for (Character c : loaded.characters.values()) {
                     if (c.skins == null) c.skins = new ArrayList<>();
                     if (c.chosenUrl == null) c.chosenUrl = "";
@@ -122,6 +131,11 @@ public final class Wardrobe {
 
     public static Character find(String name) {
         return data.characters.get(key(name));
+    }
+
+    /** The hats seen in the hat closet, by id. */
+    public static Map<String, HatInfo> hats() {
+        return data.hats;
     }
 
     public static String lastCharacter() {
