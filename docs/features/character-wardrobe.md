@@ -23,6 +23,7 @@ Outfits line up along the bottom like the character select roster.
 
 * **Hover** an outfit to show it on the stage. Drag the figure to turn it.
 * **Click** an outfit to wear it with that character. Click the worn one again to stop choosing one.
+* **Double-click** an outfit to choose it and play that character straight away (`/char <name>`).
 * **Right-click** an outfit to paint it (see below).
 * ++f++ twice deletes the outfit shown.
 * ++up++ / ++down++ (or the arrows by *HAT*, top right) change the outfit's hat. ++h++ leaves the hat alone with this outfit (see *Hats*).

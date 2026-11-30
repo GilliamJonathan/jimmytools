@@ -51,8 +51,44 @@ public final class WardrobeScreen extends Screen {
     private static final int PANEL_W = 240, PANEL_H = 140;
     private static final Identifier NEW_OUTFIT = Identifier.fromNamespaceAndPath(WardrobeFeature.MOD_ID, "textures/entity/new_outfit.png");
 
+    /** The P2 token's blue (the character select's P1 is red). */
+    private static final int P2_BLUE = 0xFF2F7BEA;
+    /** The header's shout, one picked each time the wardrobe opens. */
+    private static final String[] TAGLINES = {
+            "CHOOSE YOUR OUTFIT!",
+            "DAMN, YOU LOOK GOOD!",
+            "IS THAT GUCCI???",
+            "FIT CHECK!",
+            "DRIP CHECK!",
+            "SERVING LOOKS!",
+            "SLAY!!!",
+            "MAIN CHARACTER ENERGY!",
+            "STRIKE A POSE!",
+            "OKAY, SUPERMODEL!",
+            "10/10, NO NOTES!",
+            "ICONIC. TRULY.",
+            "ABSOLUTELY DRIPPING!",
+            "STRAIGHT OFF THE RUNWAY!",
+            "THE TAILOR WEPT!",
+            "STEVE COULD NEVER!",
+            "PIXEL PERFECT!",
+            "64x64 OF PURE STYLE!",
+            "HAT SOLD SEPARATELY!",
+            "NO REFUNDS!",
+            "LOOKS > STATS!",
+            "ARMOR IS SO LAST SEASON!",
+            "THE GOATS ARE JEALOUS!",
+            "ATE. NO CRUMBS.",
+            "DRESSED TO IMPRESS!",
+            "WHO DRESSED YOU?! (WOW)",
+            "CERTIFIED FRESH!",
+            "FASHION EMERGENCY!",
+            "CHANGING ROOM! KNOCK FIRST!",
+    };
+
     private final String name;
     private final String startUrl;
+    private final String tagline = TAGLINES[(int) (Math.random() * TAGLINES.length)];
     private final long openedAt = Util.getMillis();
     private EditBox link;
     private EditBox outfitName;
@@ -361,6 +397,25 @@ public final class WardrobeScreen extends Screen {
         }
     }
 
+    /**
+     * A double-click: this outfit is the one (the first click of the pair may have just chosen it, so never undo that),
+     * and the character is played now, with /char &lt;name&gt;. The outfit goes on once the character has loaded.
+     */
+    private void wearAndPlay(int i) {
+        Wardrobe.Character c = character();
+        Wardrobe.SavedSkin s = skins().get(i);
+        if (!s.url.equals(c.chosenUrl)) Wardrobe.choose(c, s);
+        Minecraft mc = Minecraft.getInstance();
+        if (playingThis()) {
+            Applier.chosenFor(c);
+            return;
+        }
+        if (mc.getConnection() == null) return;
+        Applier.loading(name);
+        mc.getConnection().sendCommand("char " + name);
+        mc.gui.setScreen(null); // straight into the game, not back to /char
+    }
+
     /** Open the painter on an outfit, or on the default skin for the "new" tile. */
     private void paint(int i) {
         if (busy) return;
@@ -480,7 +535,8 @@ public final class WardrobeScreen extends Screen {
         int t = tileAt(mx, my);
         if (t >= 0) {
             feature(t);
-            if (event.button() == 0) wear(t);
+            if (event.button() == 0 && doubleClick && !isNew(t)) wearAndPlay(t);
+            else if (event.button() == 0) wear(t);
             if (event.button() == 1) paint(t);
             return true;
         }
@@ -634,6 +690,7 @@ public final class WardrobeScreen extends Screen {
             if (worn) hints.add("§c§lWEARING");
             String key = Minecraft.getInstance().options.keySwapOffhand.getTranslatedKeyMessage().getString();
             hints.add(chosen ? "Left-click to take this outfit off" : "Left-click to set outfit");
+            if (!playingThis()) hints.add("Double-click to play " + name + " in it");
             if (deleting == f && Util.getMillis() - deletingAt < 4000) hints.add("§c§lPress " + key + " again to delete this outfit");
             else hints.add(key + " to begin outfit deletion");
             hints.add("Right-click to paint this outfit");
@@ -655,7 +712,7 @@ public final class WardrobeScreen extends Screen {
         SplashRenderer.title(g, font, nameText, left - 16f * (1f - lands), nameBottom - 8f * slam, slam, 0xFFFFFF, palette.pale(), palette.ink(), palette.flame(), lands);
         int accent = ARGB.opaque(palette.flame());
         SplashRenderer.skewFill(g, left - 6, nameBottom + 3, left - 6 + (int) ((nameWidth * scale + 12f) * lands), nameBottom + 6, 0.5f, accent, accent);
-        MutableComponent number = Component.literal(isNew(f) ? "NEW OUTFIT" : String.format(Locale.ROOT, "NO. %02d", f + 1)).withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC);
+        MutableComponent number = Component.literal(isNew(f) ? "NEW OUTFIT" : String.format(Locale.ROOT, "OUTFIT NO. %02d", f + 1)).withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC);
         g.text(font, number, left, nameBottom - (int) (8f * scale) - 13, SplashRenderer.fade(lands, 0xFFD23F), true);
     }
 
@@ -665,7 +722,7 @@ public final class WardrobeScreen extends Screen {
         pose.pushMatrix();
         pose.translate(0f, -30f * (1f - drop));
         g.fillGradient(0, 0, width, 40, 0xC0000000, 0);
-        MutableComponent title = Component.literal("CHOOSE YOUR OUTFIT!").withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC);
+        MutableComponent title = Component.literal(tagline).withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC);
         float scale = 1.5f;
         int titleWidth = (int) (font.width((FormattedText) title) * scale);
         SplashRenderer.skewFill(g, -26, 0, 16 + titleWidth + 12, 26, 0.5f, RED, SplashRenderer.DARK_RED);
@@ -762,14 +819,14 @@ public final class WardrobeScreen extends Screen {
         if (mc.getConnection() != null) mc.getConnection().sendCommand("char");
     }
 
-    /** The character select's "P1" token, marking the outfit chosen for this character. */
+    /** A blue "P2" token (the character select has the red P1), marking the outfit chosen for this character. */
     private void extractToken(GuiGraphicsExtractor g, int cx, int cy) {
         g.fill(cx - 9, cy - 6, cx + 9, cy + 6, 0xFF000000);
         g.fill(cx - 7, cy - 8, cx + 7, cy + 8, 0xFF000000);
-        g.fill(cx - 8, cy - 5, cx + 8, cy + 5, RED);
-        g.fill(cx - 6, cy - 7, cx + 6, cy + 7, RED);
+        g.fill(cx - 8, cy - 5, cx + 8, cy + 5, P2_BLUE);
+        g.fill(cx - 6, cy - 7, cx + 6, cy + 7, P2_BLUE);
         g.fill(cx - 6, cy - 7, cx + 6, cy - 4, 0x40FFFFFF);
-        MutableComponent on = Component.literal("P1").withStyle(ChatFormatting.BOLD);
+        MutableComponent on = Component.literal("P2").withStyle(ChatFormatting.BOLD);
         g.text(font, on, cx - font.width((FormattedText) on) / 2 + 1, cy - 3, -1, true);
     }
 
