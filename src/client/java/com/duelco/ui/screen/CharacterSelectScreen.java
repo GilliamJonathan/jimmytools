@@ -22,6 +22,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
@@ -58,6 +59,12 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     /** A pick in the new menu: its first click only shows the character, so the reopened menu gets a second. */
     private static String pendingPlay = "";
     private static long pendingUntil;
+    /** The character whose info page (F) is open, or "": kept over the new menu's redraws. */
+    private static String infoFor = "";
+    private static long infoOpenedAt;
+
+    // The info page's buttons, where they were last drawn: {x0, y0, x1, y1}
+    private int[] playButton, deleteButton, backButton;
 
     private final String owner;
     private final boolean newMenu;
@@ -93,7 +100,10 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         long now = Util.getMillis();
         // Redrawn by the server: carry on where the last screen was instead of playing the opening again
         this.openedAt = now - lastClosedAt < REOPEN_MS ? now - 2000 : now;
-        if (now - lastClosedAt >= REOPEN_MS) lastFeatured = "";
+        if (now - lastClosedAt >= REOPEN_MS) {
+            lastFeatured = "";
+            infoFor = "";
+        }
     }
 
     @Override
@@ -123,8 +133,12 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         if (now >= frozenUntil) {
             tiles.clear();
             stacks.clear();
+            boolean createShown = false;
             for (Slot slot : menu.slots) {
-                if (slot.container == menu.getContainer() && CharacterMenu.isTile(slot.getItem())) {
+                boolean create = CharacterMenu.isCreate(slot.getItem());
+                // One "Create Character" is enough, however many free slots the server fills with them
+                if (slot.container == menu.getContainer() && CharacterMenu.isTile(slot.getItem()) && !(create && createShown)) {
+                    createShown |= create;
                     tiles.add(slot);
                     stacks.add(slot.getItem());
                 } else {
@@ -178,7 +192,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         // Vanilla's click and key handling (including F for deletion) reads hoveredSlot, so keep it current ourselves.
         // Nothing counts as hovered while a reveal covers the roster.
         hoveredSlot = null;
-        if (!CharacterReveal.isActive()) {
+        if (!CharacterReveal.isActive() && infoFor.isEmpty()) {
             for (Slot slot : tiles) {
                 if (isHovering(slot.x, slot.y, 16, 16, mouseX, mouseY)) hoveredSlot = slot;
             }
@@ -256,6 +270,11 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     @Override
     protected void slotClicked(Slot slot, int slotId, int buttonNum, ContainerInput containerInput) {
         int index = tiles.indexOf(slot);
+        // F (swap to offhand) on a character opens its info page; its Delete button sends the server's F
+        if (index >= 0 && containerInput == ContainerInput.SWAP) {
+            if (stacks.get(index).has(DataComponents.PROFILE)) openInfo(slot, stacks.get(index));
+            return;
+        }
         if (index >= 0 && containerInput == ContainerInput.PICKUP && buttonNum == 0) {
             ItemStack stack = stacks.get(index);
             ResolvableProfile profile = stack.get(DataComponents.PROFILE);
@@ -276,6 +295,61 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         super.slotClicked(slot, slotId, buttonNum, containerInput);
     }
 
+    // ---- The info page (F) ----
+
+    private void openInfo(Slot slot, ItemStack stack) {
+        infoFor = stack.getHoverName().getString();
+        infoOpenedAt = Util.getMillis();
+        featured = slot;
+        featuredAt = infoOpenedAt;
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.4f));
+        // The new menu only sends a character's details while it shows them: show this one (a click that doesn't play)
+        if (newMenu && !CharacterMenu.isShown(stack)) {
+            pendingPlay = "";
+            stacks.replaceAll(ItemStack::copy);
+            frozenUntil = Util.getMillis() + FREEZE_MS;
+            super.slotClicked(slot, slot.index, 0, ContainerInput.PICKUP);
+        }
+    }
+
+    private void closeInfo() {
+        infoFor = "";
+        playButton = deleteButton = backButton = null;
+    }
+
+    /** The tile of the character whose info page is open. */
+    private Slot infoTile() {
+        for (int i = 0; i < tiles.size(); i++) {
+            ItemStack stack = stacks.get(i);
+            if (stack.has(DataComponents.PROFILE) && infoFor.equals(stack.getHoverName().getString())) return tiles.get(i);
+        }
+        return null;
+    }
+
+    private static boolean inside(int[] r, double x, double y) {
+        return r != null && x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+    }
+
+    private boolean infoClicked(double x, double y) {
+        Slot slot = infoTile();
+        if (inside(backButton, x, y) || slot == null) {
+            closeInfo();
+        } else if (inside(playButton, x, y)) {
+            closeInfo();
+            slotClicked(slot, slot.index, 0, ContainerInput.PICKUP); // the usual pick: reveal, wardrobe, second click
+        } else if (inside(deleteButton, x, y)) {
+            closeInfo();
+            // The server's own F: it starts the deletion (and asks to confirm, or refuses for the character played)
+            stacks.replaceAll(ItemStack::copy);
+            frozenUntil = Util.getMillis() + FREEZE_MS;
+            super.slotClicked(slot, slot.index, 40, ContainerInput.SWAP);
+        } else {
+            return true; // a click elsewhere on the page does nothing
+        }
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.0f, 0.5f));
+        return true;
+    }
+
     // While a reveal plays, input is kept from the roster underneath; a click, Escape or Enter skips to its end
 
     @Override
@@ -284,6 +358,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             CharacterReveal.skip();
             return true;
         }
+        if (!infoFor.isEmpty()) return infoClicked(event.x(), event.y());
         // Right-click, which the server ignores, opens the hovered character's wardrobe
         if (event.button() == 1 && hoveredSlot != null && WardrobeFeature.tileClicked(minecraft, stackOf(hoveredSlot), 1)) {
             return true;
@@ -305,6 +380,11 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     public boolean keyPressed(KeyEvent event) {
         if (CharacterReveal.isActive()) {
             if (event.isEscape() || event.isConfirmation()) CharacterReveal.skip();
+            return true;
+        }
+        if (!infoFor.isEmpty()) {
+            // Escape or F again closes the info page, not the menu
+            if (event.isEscape() || minecraft.options.keySwapOffhand.matches(event)) closeInfo();
             return true;
         }
         return super.keyPressed(event);
@@ -335,6 +415,129 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         extractStage(context, now);
         extractHeader(context, now);
         extractStrip(context, now);
+        if (!infoFor.isEmpty()) {
+            if (infoTile() == null && !tiles.isEmpty() && Util.getMillis() - infoOpenedAt > PLAY_WAIT_MS) closeInfo(); // deleted or gone
+            else extractInfo(context, mouseX, mouseY, now);
+        }
+    }
+
+    /**
+     * The info page: the character standing on the left, their details on the right (the new menu's Race, Occupation,
+     * Played and wallet, or the old menu's tooltip), and Play, Delete and Back buttons.
+     */
+    private void extractInfo(GuiGraphicsExtractor context, int mouseX, int mouseY, long now) {
+        context.nextStratum();
+        float in = SplashRenderer.easeOut(SplashRenderer.progress(now - infoOpenedAt, 0, 220));
+        context.fill(0, 0, width, height, SplashRenderer.fade(0.78f * in, 0x05050A));
+
+        int pw = Math.min(width - 2 * MARGIN, 380);
+        int ph = Math.min(height - 2 * MARGIN, 230);
+        int px = (width - pw) / 2;
+        int py = (height - ph) / 2 + (int) (12 * (1f - in));
+        Slot slot = infoTile();
+        ItemStack head = stackOf(slot);
+        SplashRenderer.Palette palette = SplashRenderer.Palette.of(SplashRenderer.hue(infoFor));
+
+        context.fill(px - 2, py - 2, px + pw + 2, py + ph + 2, 0xFF000000);
+        context.fillGradient(px, py, px + pw, py + ph, 0xF0201826, 0xF8080810);
+        context.fill(px, py, px + pw, py + 2, SplashRenderer.RED);
+        context.fill(px, py + 2, px + pw, py + 3, SplashRenderer.GOLD);
+
+        // The fighter on the left
+        int figureW = Math.min(130, pw / 3);
+        ResolvableProfile profile = head.get(DataComponents.PROFILE);
+        context.fillGradient(px + 3, py + 3, px + figureW, py + ph - 3,
+                ARGB.opaque(Mth.hsvToRgb(SplashRenderer.hue(infoFor), 0.7f, 0.45f)), ARGB.opaque(Mth.hsvToRgb(SplashRenderer.hue(infoFor), 0.8f, 0.12f)));
+        if (profile != null) {
+            float size = ph * 0.34f;
+            context.enableScissor(px + 3, py + 3, px + figureW, py + ph - 3);
+            SplashRenderer.fighter(context, profile, px + figureW / 2f, py + ph * 0.5f, size, size, -18f + Mth.sin(now / 1600f) * 4f, 0f, now);
+            context.disableScissor();
+        }
+
+        // Name and details on the right
+        int tx = px + figureW + 12;
+        int tw = px + pw - 12 - tx;
+        Component name = Component.literal(infoFor.toUpperCase(Locale.ROOT)).withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC);
+        float nameScale = Math.min(2f, (float) tw / Math.max(1, font.width(name)));
+        SplashRenderer.title(context, font, name, tx, py + 12, nameScale, 0xFFFFFF, palette.pale(), palette.ink(), palette.flame(), 1f);
+        int y = py + 14 + (int) (10 * nameScale) + 6;
+        int buttonsTop = py + ph - 26;
+
+        List<ItemStack> stats = new ArrayList<>(), coins = new ArrayList<>();
+        boolean ready = !newMenu || (slot != null && CharacterMenu.isShown(head));
+        if (newMenu && ready) {
+            for (Slot s : menu.slots) {
+                if (s.container == menu.getContainer()) continue;
+                ItemStack st = s.getItem();
+                if (CharacterMenu.isStat(st)) stats.add(st);
+                else if (CharacterMenu.isCoin(st)) coins.add(st);
+            }
+        }
+        if (!ready) {
+            context.text(font, Component.literal("Loading" + ".".repeat((int) (now / 300 % 4))).withStyle(ChatFormatting.ITALIC), tx, y, SplashRenderer.GREY, true);
+        } else if (newMenu) {
+            for (ItemStack st : stats) {
+                if (y > buttonsTop - 20) break;
+                context.text(font, st.getHoverName(), tx, y, SplashRenderer.WHITE, true);
+                List<Component> lines = getTooltipFromContainerItem(st);
+                int lineY = y;
+                for (int i = 1; i < lines.size() && lineY < buttonsTop - 20; i++) {
+                    for (FormattedCharSequence part : font.split(lines.get(i), tw - 70)) {
+                        context.text(font, part, tx + 70, lineY, SplashRenderer.WHITE, true);
+                        lineY += 10;
+                    }
+                }
+                y = Math.max(y + 12, lineY + 2);
+            }
+            if (!coins.isEmpty() && y <= buttonsTop - 22) {
+                context.text(font, Component.literal("Wallet").withStyle(ChatFormatting.YELLOW), tx, y + 4, SplashRenderer.WHITE, true);
+                int cx = tx + 70;
+                for (ItemStack coin : coins) {
+                    context.item(coin, cx, y);
+                    List<Component> lines = getTooltipFromContainerItem(coin);
+                    String amount = lines.size() > 1 ? lines.get(1).getString() : "";
+                    int colon = amount.indexOf(':');
+                    if (colon >= 0) amount = amount.substring(colon + 1).trim();
+                    context.text(font, amount, cx + 18, y + 4, SplashRenderer.WHITE, true);
+                    cx += 18 + font.width(amount) + 10;
+                }
+                y += 20;
+            }
+        } else {
+            // The old menu has no details: show its tooltip, less the click hints the buttons below replace
+            List<Component> lines = getTooltipFromContainerItem(head);
+            for (int i = 1; i < lines.size() && y < buttonsTop - 10; i++) {
+                String text = lines.get(i).getString();
+                if (text.contains("Click") || text.startsWith("F:")) continue;
+                for (FormattedCharSequence part : font.split(lines.get(i), tw)) {
+                    context.text(font, part, tx, y, SplashRenderer.WHITE, true);
+                    y += 10;
+                }
+            }
+        }
+
+        // Buttons along the bottom right: Back, Delete, Play
+        int bx = px + pw - 10;
+        backButton = button(context, "BACK", bx, buttonsTop, 0xFF3A3A48, 0xFF20202A, mouseX, mouseY);
+        bx = backButton[0] - 6;
+        deleteButton = button(context, "DELETE", bx, buttonsTop, SplashRenderer.RED, SplashRenderer.DARK_RED, mouseX, mouseY);
+        bx = deleteButton[0] - 6;
+        playButton = button(context, "PLAY", bx, buttonsTop, 0xFF3CC85A, 0xFF16702A, mouseX, mouseY);
+        context.text(font, Component.literal("F/ESC ").withStyle(ChatFormatting.BOLD).append(Component.literal("Back").withStyle(ChatFormatting.GRAY)),
+                tx, buttonsTop + 5, SplashRenderer.WHITE, true);
+    }
+
+    /** A slanted button ending at x1; returns where it is. */
+    private int[] button(GuiGraphicsExtractor context, String label, int x1, int y0, int top, int bottom, int mouseX, int mouseY) {
+        Component text = Component.literal(label).withStyle(ChatFormatting.BOLD, ChatFormatting.ITALIC);
+        int w = font.width(text) + 16;
+        int[] r = {x1 - w, y0, x1, y0 + 18};
+        boolean hover = inside(r, mouseX, mouseY);
+        context.fill(r[0] - 1, r[1] - 1, r[2] + 1, r[3] + 1, hover ? SplashRenderer.WHITE : 0xFF000000);
+        context.fillGradient(r[0], r[1], r[2], r[3], top, bottom);
+        context.text(font, text, r[0] + 8, r[1] + 5, SplashRenderer.WHITE, true);
+        return r;
     }
 
     /** The featured fighter's splash: light burst, emblem, fire, the posed model and their name. */
@@ -364,6 +567,14 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 context.enableScissor(0, 0, width, stripTop);
                 SplashRenderer.fighter(context, profile, fighterX + 18f * (1f - lands), chestY, size * (1.16f - 0.16f * lands), size * 1.16f,
                         -24f + Mth.sin(now / 1600f) * 4f, 0f, now);
+                context.disableScissor();
+            }
+        } else if (CharacterMenu.isCreate(stack)) {
+            // A character yet to be made: the wardrobe's "?" figure
+            if (!CharacterReveal.drawsFighter()) {
+                context.enableScissor(0, 0, width, stripTop);
+                SplashRenderer.fighter(context, PlayerModelType.WIDE, WardrobeScreen.NEW_OUTFIT, fighterX + 18f * (1f - lands), chestY,
+                        size * (1.16f - 0.16f * lands), size * 1.16f, -24f + Mth.sin(now / 1600f) * 4f, 0f, now);
                 context.disableScissor();
             }
         } else if (!stack.isEmpty()) {
@@ -414,6 +625,11 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             if (newMenu && line.getString().contains("again to play")) {
                 line = Component.literal("L-Click: ").withStyle(ChatFormatting.YELLOW)
                         .append(Component.literal("Play").withStyle(ChatFormatting.AQUA));
+            }
+            // F opens the info page here, which has the delete button
+            if (line.getString().startsWith("F:") && line.getString().toLowerCase(Locale.ROOT).contains("delet")) {
+                line = Component.literal("F: ").withStyle(ChatFormatting.YELLOW)
+                        .append(Component.literal("Info (and delete)").withStyle(ChatFormatting.AQUA));
             }
             hints.addAll(font.split(line, columnWidth));
         }
@@ -544,6 +760,10 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         ResolvableProfile profile = stack.get(DataComponents.PROFILE);
         if (profile != null) {
             PlayerFaceExtractor.extractRenderState(context, profile, 2, 2, w - 4);
+            context.fillGradient(2, w - 12, w - 2, w - 2, 0x00000000, 0x80000000);
+        } else if (CharacterMenu.isCreate(stack)) {
+            context.fillGradient(0, 0, w, h, 0xFF2A2A34, 0xFF0A0A10);
+            PlayerFaceExtractor.extractRenderState(context, WardrobeScreen.NEW_OUTFIT, 2, 2, w - 4, true, false, -1);
             context.fillGradient(2, w - 12, w - 2, w - 2, 0x00000000, 0x80000000);
         } else {
             // Not a character head (e.g. an empty slot); show whatever item the server put there

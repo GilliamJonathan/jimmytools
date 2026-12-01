@@ -85,6 +85,22 @@ public final class CharacterMenu {
         return !model.startsWith(PICTURE_PREFIX) || model.equals("lom:charmenu_icon");
     }
 
+    /** The "Create Character" button (the new menu puts one in every free character slot). */
+    public static boolean isCreate(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && !stack.has(DataComponents.PROFILE)
+                && stack.getHoverName().getString().toLowerCase(java.util.Locale.ROOT).contains("create character");
+    }
+
+    /** One of the new menu's detail rows for the shown character (Race, Occupation, Played), drawn over the hotbar. */
+    public static boolean isStat(ItemStack stack) {
+        return "lom:charmenu_icon".equals(model(stack)) && !isCreate(stack);
+    }
+
+    /** One of the new menu's wallet coins (lore: "Pennies: 12", "Silver: 3", "Gold: 1"). */
+    public static boolean isCoin(ItemStack stack) {
+        return model(stack).startsWith("lom:coin_");
+    }
+
     private static String model(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return "";
         Identifier id = stack.get(DataComponents.ITEM_MODEL);

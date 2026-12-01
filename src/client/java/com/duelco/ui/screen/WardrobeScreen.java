@@ -49,7 +49,7 @@ import java.util.concurrent.CompletableFuture;
 public final class WardrobeScreen extends Screen implements Hats.Stays {
     private static final int RED = SplashRenderer.RED, GOLD = SplashRenderer.GOLD, GREY = SplashRenderer.GREY;
     private static final int PANEL_W = 240, PANEL_H = 158;
-    private static final Identifier NEW_OUTFIT = Identifier.fromNamespaceAndPath(WardrobeFeature.MOD_ID, "textures/entity/new_outfit.png");
+    static final Identifier NEW_OUTFIT = Identifier.fromNamespaceAndPath(WardrobeFeature.MOD_ID, "textures/entity/new_outfit.png");
 
     /** The P2 token's blue (the character select's P1 is red). */
     private static final int P2_BLUE = 0xFF2F7BEA;
