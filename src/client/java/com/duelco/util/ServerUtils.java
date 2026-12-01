@@ -12,6 +12,14 @@ public class ServerUtils {
     }
 
     public static boolean isLordsServer(ClientPacketListener connection) {
-        return connection != null && connection.getServerData() != null && connection.getServerData().ip.startsWith(LORDS_ADDRESS);
+        if (connection == null || connection.getServerData() == null) return false;
+        String ip = connection.getServerData().ip;
+        return ip.startsWith(LORDS_ADDRESS) || isLocal(ip);
+    }
+
+    /** A server on this computer: a local test copy of Lords running its plugins counts as Lords too. */
+    private static boolean isLocal(String ip) {
+        String host = ip.startsWith("[") ? ip.substring(1, Math.max(1, ip.indexOf(']'))) : ip.split(":")[0];
+        return host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.equals("::1");
     }
 }
