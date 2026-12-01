@@ -766,7 +766,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             context.fillGradient(2, w - 12, w - 2, w - 2, 0x00000000, 0x80000000);
         } else if (CharacterMenu.isCreate(stack)) {
             context.fillGradient(0, 0, w, h, 0xFF2A2A34, 0xFF0A0A10);
-            PlayerFaceExtractor.extractRenderState(context, WardrobeScreen.NEW_OUTFIT, 2, 2, w - 4, true, false, -1);
+            WardrobeScreen.plus(context, w);
             context.fillGradient(2, w - 12, w - 2, w - 2, 0x00000000, 0x80000000);
         } else {
             // Not a character head (e.g. an empty slot); show whatever item the server put there

@@ -737,7 +737,7 @@ public final class WardrobeScreen extends Screen implements Hats.Stays {
     }
 
     /** The "new outfit" tile's mark: a bold plus, white with a dark edge. */
-    private static void plus(GuiGraphicsExtractor g, int w) {
+    static void plus(GuiGraphicsExtractor g, int w) {
         int c = w / 2, arm = Math.max(4, w * 3 / 10), half = Math.max(2, w / 12);
         g.fill(c - arm - 1, c - half - 1, c + arm + 1, c + half + 1, 0xFF000000);
         g.fill(c - half - 1, c - arm - 1, c + half + 1, c + arm + 1, 0xFF000000);
