@@ -40,8 +40,6 @@ import java.util.Locale;
  * so left-click (select) and F (delete) still reach the server exactly as they would from the chest.
  */
 public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
-    private static final String TITLE_SUFFIX = "'s Characters";
-
     private static final int HEADER_HEIGHT = 26;
     private static final int MARGIN = 16;
     private static final int TILE_GAP = 4;
@@ -51,9 +49,19 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     private static final int STRIP_PADDING = 7;
     private static final int HIDDEN = -10000;   // parks slots we don't draw well outside any hitbox
     private static final int FREEZE_MS = 600;   // how long a click holds the roster still; see layoutRoster
+    private static final int REOPEN_MS = 1500;  // a menu back this soon is the server redrawing it, not a fresh open
+    private static final int PLAY_WAIT_MS = 4000;
+
+    // Carried from one screen to the next: the new menu reopens itself whenever the character shown changes
+    private static long lastClosedAt;
+    private static String lastFeatured = "";
+    /** A pick in the new menu: its first click only shows the character, so the reopened menu gets a second. */
+    private static String pendingPlay = "";
+    private static long pendingUntil;
 
     private final String owner;
-    private final long openedAt = Util.getMillis();
+    private final boolean newMenu;
+    private final long openedAt;
     private final List<Slot> tiles = new ArrayList<>();
     private final List<ItemStack> stacks = new ArrayList<>(); // what each tile shows, index for index with tiles
     private int tileSize = MAX_TILE;
@@ -70,7 +78,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
 
         ContainerScreen chest = (ContainerScreen) screen;
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null || !chest.getTitle().getString().endsWith(TITLE_SUFFIX) || !ServerUtils.isLordsServer()) {
+        if (client.player == null || !CharacterMenu.is(chest.getTitle()) || !ServerUtils.isLordsServer()) {
             return screen;
         }
         return new CharacterSelectScreen(chest.getMenu(), client.player.getInventory(), chest.getTitle());
@@ -80,8 +88,20 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         super(menu, inventory, title,
                 Minecraft.getInstance().getWindow().getGuiScaledWidth(),
                 Minecraft.getInstance().getWindow().getGuiScaledHeight());
-        String text = title.getString();
-        this.owner = text.substring(0, text.length() - TITLE_SUFFIX.length());
+        this.owner = CharacterMenu.owner(title, inventory.player.getName().getString());
+        this.newMenu = CharacterMenu.isNew(title);
+        long now = Util.getMillis();
+        // Redrawn by the server: carry on where the last screen was instead of playing the opening again
+        this.openedAt = now - lastClosedAt < REOPEN_MS ? now - 2000 : now;
+        if (now - lastClosedAt >= REOPEN_MS) lastFeatured = "";
+    }
+
+    @Override
+    public void removed() {
+        lastClosedAt = Util.getMillis();
+        ItemStack stack = stackOf(featured);
+        lastFeatured = stack.isEmpty() ? "" : stack.getHoverName().getString();
+        super.removed();
     }
 
     @Override
@@ -104,7 +124,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             tiles.clear();
             stacks.clear();
             for (Slot slot : menu.slots) {
-                if (slot.container == menu.getContainer() && slot.hasItem()) {
+                if (slot.container == menu.getContainer() && CharacterMenu.isTile(slot.getItem())) {
                     tiles.add(slot);
                     stacks.add(slot.getItem());
                 } else {
@@ -170,16 +190,31 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             featuredAt = now;
             minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.9f, 0.2f));
         } else if (featured == null && !tiles.isEmpty()) {
-            // Until something is hovered, the first character takes the stage
+            // Until something is hovered: whoever was on the stage before the server redrew the menu, else the one
+            // the new menu shows (the character being played), else the first character
             featured = tiles.getFirst();
+            int best = -1;
             for (int i = 0; i < tiles.size(); i++) {
-                if (stacks.get(i).has(DataComponents.PROFILE)) {
+                ItemStack stack = stacks.get(i);
+                if (!stack.has(DataComponents.PROFILE)) continue;
+                int score = !lastFeatured.isEmpty() && lastFeatured.equals(stack.getHoverName().getString()) ? 3
+                        : CharacterMenu.isShown(stack) ? 2 : 1;
+                if (score > best) {
+                    best = score;
                     featured = tiles.get(i);
-                    break;
                 }
             }
-            featuredAt = now;
+            // A redraw keeps the fighter standing; a fresh open lands them
+            featuredAt = best == 3 ? now - 1000 : now;
         }
+    }
+
+    /** The new menu's head being shown, if any. */
+    private Slot shownTile() {
+        for (int i = 0; i < tiles.size(); i++) {
+            if (CharacterMenu.isShown(stacks.get(i))) return tiles.get(i);
+        }
+        return null;
     }
 
     private ItemStack stackOf(Slot slot) {
@@ -194,6 +229,22 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     protected void containerTick() {
         super.containerTick();
         if (++rememberTicks % 10 == 0) WardrobeFeature.rememberAll(menu);
+        if (!newMenu) return;
+        Slot shown = shownTile();
+        if (shown == null) return;
+        String shownName = shown.getItem().getHoverName().getString();
+        // The new menu's button says PLAYING over the character being played: the wardrobe learns who that is
+        if (CharacterMenu.showsPlaying(title)) WardrobeFeature.menuShowsPlaying(shownName);
+        // The second click of a pick: the server has reopened the menu showing them, so play them now
+        if (!pendingPlay.isEmpty()) {
+            if (Util.getMillis() > pendingUntil) {
+                pendingPlay = "";
+            } else if (pendingPlay.equals(shownName)) {
+                pendingPlay = "";
+                frozenUntil = Util.getMillis() + FREEZE_MS;
+                super.slotClicked(shown, shown.index, 0, ContainerInput.PICKUP);
+            }
+        }
     }
 
     // ---- Input ----
@@ -212,6 +263,11 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 if (ModConfig.isCharacterRevealEnabled) CharacterReveal.start(stack.getHoverName().getString(), profile);
                 else CharacterReveal.startSlash();
                 WardrobeFeature.tileClicked(minecraft, stack, 0);
+                // The new menu only shows a character on the first click; the second, sent once it has, plays them
+                if (newMenu && !CharacterMenu.isShown(stack)) {
+                    pendingPlay = stack.getHoverName().getString();
+                    pendingUntil = Util.getMillis() + PLAY_WAIT_MS;
+                }
             }
         }
         // Snapshot the tiles before the client's guess at the click empties one; see layoutRoster
@@ -353,7 +409,13 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         List<FormattedCharSequence> hints = new ArrayList<>();
         List<Component> lines = getTooltipFromContainerItem(stack);
         for (int i = 1; i < lines.size(); i++) {
-            hints.addAll(font.split(lines.get(i), columnWidth));
+            Component line = lines.get(i);
+            // The new menu's "show, again to play": here one click plays
+            if (newMenu && line.getString().contains("again to play")) {
+                line = Component.literal("L-Click: ").withStyle(ChatFormatting.YELLOW)
+                        .append(Component.literal("Play").withStyle(ChatFormatting.AQUA));
+            }
+            hints.addAll(font.split(line, columnWidth));
         }
         if (WardrobeFeature.enabled() && stack.has(DataComponents.PROFILE)) {
             hints.add(Component.literal("Right-Click").withStyle(ChatFormatting.YELLOW)
@@ -440,7 +502,8 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         if (hovered >= 0) extractTile(context, hovered, now);
         // P1 marks the character being played when the wardrobe knows who that is, else the one on the stage
         Slot marked = featured;
-        if (WardrobeFeature.knowsPlaying()) {
+        if (CharacterMenu.showsPlaying(title)) marked = shownTile(); // the new menu says who is being played
+        else if (WardrobeFeature.knowsPlaying()) {
             marked = null;
             for (int i = 0; i < tiles.size(); i++) {
                 if (stacks.get(i).has(DataComponents.PROFILE) && WardrobeFeature.isPlaying(stacks.get(i).getHoverName().getString())) marked = tiles.get(i);

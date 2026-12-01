@@ -108,6 +108,14 @@ public final class Applier {
         return found;
     }
 
+    /** Told who is being played (the character menu says so) while nothing else has: take them as the current one. */
+    public static void playing(String name) {
+        if (!current.isBlank() || name == null || Wardrobe.clean(name).isBlank()) return;
+        WardrobeFeature.LOGGER.info("[Wardrobe] the character menu says the character being played is {}", Wardrobe.clean(name));
+        loading(name);
+        baseline = null; // the skin on now is theirs already: settle on it, then put the chosen outfit on
+    }
+
     public static void reset() {
         joinedAt = 0;
         current = "";

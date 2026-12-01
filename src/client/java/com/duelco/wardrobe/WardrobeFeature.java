@@ -2,6 +2,7 @@ package com.duelco.wardrobe;
 
 import com.duelco.config.ModConfig;
 import com.duelco.mixin.client.ContainerScreenAccessor;
+import com.duelco.ui.screen.CharacterMenu;
 import com.duelco.ui.screen.CharacterSelectScreen;
 import com.duelco.ui.screen.WardrobeScreen;
 import com.duelco.util.ServerUtils;
@@ -36,15 +37,15 @@ import java.util.stream.Stream;
  * its wardrobe, add outfits from a PNG, an image link or the paint screen, and the chosen one is put on whenever that
  * character is played.
  *
- * <p>The character select is SneakyCharacterManager's "&lt;player&gt;'s Characters" chest, or {@link CharacterSelectScreen}
- * over the same chest. Every character tile is a head with that character's skin; each skin seen there is remembered.
+ * <p>The character select is SneakyCharacterManager's character menu (the old "&lt;player&gt;'s Characters" chest or the
+ * rebuilt one, see {@link CharacterMenu}), or {@link CharacterSelectScreen} over the same menu. Every character tile is a
+ * head with that character's skin; each skin seen there is remembered.
  */
 public final class WardrobeFeature {
     public static final String MOD_ID = "jimmytools";
     public static final Logger LOGGER = LoggerFactory.getLogger("jimmytools-wardrobe");
     /** config/jimmytools/wardrobe: the wardrobe file, cached skins and painted outfits. */
     public static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("jimmytools").resolve("wardrobe");
-    private static final String TITLE_SUFFIX = "'s Characters";
 
     private WardrobeFeature() {}
 
@@ -97,7 +98,12 @@ public final class WardrobeFeature {
     }
 
     public static boolean isSelector(Screen screen) {
-        return screen instanceof AbstractContainerScreen<?> && screen.getTitle() != null && screen.getTitle().getString().endsWith(TITLE_SUFFIX);
+        return screen instanceof AbstractContainerScreen<?> && CharacterMenu.is(screen.getTitle());
+    }
+
+    /** The new character menu's button reads PLAYING over this character: if nothing else has said who it is, now we know. */
+    public static void menuShowsPlaying(String tileName) {
+        if (enabled()) Applier.playing(tileName);
     }
 
     /** Remember the skin on every character tile (the chest part of the menu, not the player's own slots). */
@@ -137,14 +143,42 @@ public final class WardrobeFeature {
             if (screen instanceof CharacterSelectScreen || !isSelector(screen)) return;
             AbstractContainerScreen<?> container = (AbstractContainerScreen<?>) screen;
             int[] ticks = {0};
+            boolean newMenu = CharacterMenu.isNew(screen.getTitle());
+            boolean showsPlaying = CharacterMenu.showsPlaying(screen.getTitle());
             ScreenEvents.afterTick(screen).register(sc -> {
-                if (++ticks[0] % 10 == 0) rememberAll(container.getMenu());
+                if (++ticks[0] % 10 != 0) return;
+                rememberAll(container.getMenu());
+                ItemStack shown = showsPlaying ? shownHead(container.getMenu()) : ItemStack.EMPTY;
+                if (!shown.isEmpty()) menuShowsPlaying(shown.getHoverName().getString());
             });
             ScreenMouseEvents.allowMouseClick(screen).register((sc, event) -> {
                 Slot slot = ((ContainerScreenAccessor) container).jimmytools$hoveredSlot();
-                return slot == null || !tileClicked(mc, slot.getItem(), event.button());
+                if (slot == null) return true;
+                if (newMenu && event.button() == 0) {
+                    // The new menu plays on a click of the head already shown, or of its PLAY button (the first
+                    // three hotbar slots, drawn over by the menu); a click on another head only shows that one
+                    AbstractContainerMenu menu = container.getMenu();
+                    ItemStack stack = slot.getItem();
+                    if (slot.index >= PLAY_FIRST && slot.index <= PLAY_LAST) stack = shownHead(menu);
+                    else if (!CharacterMenu.isShown(stack)) return true;
+                    tileClicked(mc, stack, 0);
+                    return true;
+                }
+                return !tileClicked(mc, slot.getItem(), event.button());
             });
         });
+    }
+
+    /** The new menu's PLAY button: raw slots 81 to 83 (the hotbar's first three), as the server counts them. */
+    private static final int PLAY_FIRST = 81, PLAY_LAST = 83;
+
+    private static ItemStack shownHead(AbstractContainerMenu menu) {
+        int chest = Math.max(0, menu.slots.size() - 36);
+        for (int i = 0; i < chest; i++) {
+            ItemStack stack = menu.getSlot(i).getItem();
+            if (CharacterMenu.isShown(stack)) return stack;
+        }
+        return ItemStack.EMPTY;
     }
 
     // ---- Coming from the standalone Character Wardrobe mod ----
