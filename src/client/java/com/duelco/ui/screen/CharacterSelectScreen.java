@@ -490,17 +490,20 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 }
                 y = Math.max(y + 12, lineY + 2);
             }
+            // The wallet: each coin is named with its amount ("Gold: 1", "Silver: 3", "Pennies: 12"), biggest first
             if (!coins.isEmpty() && y <= buttonsTop - 22) {
-                context.text(font, Component.literal("Wallet").withStyle(ChatFormatting.YELLOW), tx, y + 4, SplashRenderer.WHITE, true);
-                int cx = tx + 70;
-                for (ItemStack coin : coins) {
+                int cx = tx;
+                for (int i = coins.size() - 1; i >= 0; i--) {
+                    ItemStack coin = coins.get(i);
+                    Component amount = coin.getHoverName();
+                    int w = 18 + font.width(amount) + 10;
+                    if (cx > tx && cx + w > tx + tw) {
+                        cx = tx;
+                        y += 18;
+                    }
                     context.item(coin, cx, y);
-                    List<Component> lines = getTooltipFromContainerItem(coin);
-                    String amount = lines.size() > 1 ? lines.get(1).getString() : "";
-                    int colon = amount.indexOf(':');
-                    if (colon >= 0) amount = amount.substring(colon + 1).trim();
                     context.text(font, amount, cx + 18, y + 4, SplashRenderer.WHITE, true);
-                    cx += 18 + font.width(amount) + 10;
+                    cx += w;
                 }
                 y += 20;
             }
@@ -543,7 +546,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     /** The featured fighter's splash: light burst, emblem, fire, the posed model and their name. */
     private void extractStage(GuiGraphicsExtractor context, long now) {
         ItemStack stack = stackOf(featured);
-        String name = stack.isEmpty() ? "" : stack.getHoverName().getString();
+        String name = stack.isEmpty() ? "" : CharacterMenu.isCreate(stack) ? "New" : stack.getHoverName().getString();
         ResolvableProfile profile = stack.get(DataComponents.PROFILE);
         SplashRenderer.Palette palette = SplashRenderer.Palette.of(SplashRenderer.hue(name));
         float since = now - featuredAt;
@@ -741,7 +744,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         ItemStack stack = stacks.get(index);
         boolean hovered = slot == hoveredSlot;
         boolean isFeatured = slot == featured;
-        String name = stack.getHoverName().getString();
+        String name = CharacterMenu.isCreate(stack) ? "New" : stack.getHoverName().getString();
         float hue = SplashRenderer.hue(name);
         int w = tileSize;
         int h = tileSize + plateHeight;
@@ -777,7 +780,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
 
         if (plateHeight > 0) {
             context.fill(0, w - 1, w, h, 0xE6000000);
-            context.fill(0, w - 1, w, w, ARGB.opaque(Mth.hsvToRgb(hue, 0.65f, 0.95f)));
+            context.fill(0, w - 1, w, w, CharacterMenu.isCreate(stack) ? SplashRenderer.GREY : ARGB.opaque(Mth.hsvToRgb(hue, 0.65f, 0.95f)));
             String label = font.plainSubstrByWidth(name, w - 3);
             context.text(font, label, (w - font.width(label)) / 2, w + 1, isFeatured ? SplashRenderer.GOLD : SplashRenderer.WHITE, true);
         }
