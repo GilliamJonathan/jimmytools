@@ -66,7 +66,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     private static long infoOpenedAt;
 
     // The info page's buttons, where they were last drawn: {x0, y0, x1, y1}
-    private int[] playButton, deleteButton, backButton;
+    private int[] playButton, deleteButton, backButton, raceButton, identityButton, moveButton;
 
     private final String owner;
     private final boolean newMenu;
@@ -272,9 +272,16 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     @Override
     protected void slotClicked(Slot slot, int slotId, int buttonNum, ContainerInput containerInput) {
         int index = tiles.indexOf(slot);
-        // F (swap to offhand) on a character opens its info page; its Delete button sends the server's F
+        // F (swap to offhand) on a character opens its info page, whose buttons send the server's own clicks. While a
+        // character is picked up for moving (5 Dec build), F goes to the server as is: it puts them down there.
         if (index >= 0 && containerInput == ContainerInput.SWAP) {
-            if (stacks.get(index).has(DataComponents.PROFILE)) openInfo(slot, stacks.get(index));
+            if (newMenu && CharacterMenu.moving(title)) {
+                stacks.replaceAll(ItemStack::copy);
+                frozenUntil = Util.getMillis() + FREEZE_MS;
+                super.slotClicked(slot, slotId, buttonNum, containerInput);
+            } else if (CharacterMenu.isCharacter(stacks.get(index))) {
+                openInfo(slot, stacks.get(index));
+            }
             return;
         }
         if (index >= 0 && containerInput == ContainerInput.PICKUP && buttonNum == 0) {
@@ -316,16 +323,23 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
 
     private void closeInfo() {
         infoFor = "";
-        playButton = deleteButton = backButton = null;
+        playButton = deleteButton = backButton = raceButton = identityButton = moveButton = null;
     }
 
     /** The tile of the character whose info page is open. */
     private Slot infoTile() {
         for (int i = 0; i < tiles.size(); i++) {
             ItemStack stack = stacks.get(i);
-            if (stack.has(DataComponents.PROFILE) && infoFor.equals(stack.getHoverName().getString())) return tiles.get(i);
+            if (CharacterMenu.isCharacter(stack) && infoFor.equals(stack.getHoverName().getString())) return tiles.get(i);
         }
         return null;
+    }
+
+    /** The server's own click on one of its panel rows (the race picker, the title and pronouns page). */
+    private void clickPanel(int raw) {
+        if (raw >= menu.slots.size()) return;
+        Slot slot = menu.getSlot(raw);
+        super.slotClicked(slot, slot.index, 0, ContainerInput.PICKUP);
     }
 
     private static boolean inside(int[] r, double x, double y) {
@@ -339,6 +353,17 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         } else if (inside(playButton, x, y)) {
             closeInfo();
             slotClicked(slot, slot.index, 0, ContainerInput.PICKUP); // the usual pick: reveal, wardrobe, second click
+        } else if (inside(raceButton, x, y) || inside(identityButton, x, y)) {
+            int raw = inside(raceButton, x, y) ? CharacterMenu.RACE_SLOT : CharacterMenu.IDENTITY_SLOT;
+            if (CharacterMenu.refusal(menu, raw) != null) return true; // greyed out: the reason is on the page
+            closeInfo();
+            clickPanel(raw); // the server opens its picker; its Back brings the character menu back
+        } else if (inside(moveButton, x, y)) {
+            closeInfo();
+            // The server's own F (5 Dec build): picks the character up; F on another character or on Create puts it there
+            stacks.replaceAll(ItemStack::copy);
+            frozenUntil = Util.getMillis() + FREEZE_MS;
+            super.slotClicked(slot, slot.index, 40, ContainerInput.SWAP);
         } else if (inside(deleteButton, x, y)) {
             closeInfo();
             // The server's own F: it starts the deletion (and asks to confirm, or refuses for the character played)
@@ -500,6 +525,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 int lineY = y;
                 int indent = Math.min(tw / 2, Math.max(70, font.width(st.getHoverName()) + 8));
                 for (int i = 1; i < lines.size() && lineY < buttonsTop - 20; i++) {
+                    if (CharacterMenu.isClickHint(lines.get(i).getString())) continue; // the buttons below do these
                     for (FormattedCharSequence part : font.split(lines.get(i), tw - indent)) {
                         context.text(font, part, tx + indent, lineY, SplashRenderer.WHITE, true);
                         lineY += 10;
@@ -537,15 +563,41 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             }
         }
 
-        // Buttons along the bottom right: Back, Delete, Play
+        // Buttons along the bottom right. Builds before 5 Dec: Back, Delete, Play. From 5 Dec (F moves characters,
+        // deletion is gone from the menu): Back, Move, Title, Race, Play, each the server's own click.
         int bx = px + pw - 10;
         backButton = button(context, "BACK", bx, buttonsTop, 0xFF3A3A48, 0xFF20202A, mouseX, mouseY);
         bx = backButton[0] - 6;
-        deleteButton = button(context, "DELETE", bx, buttonsTop, SplashRenderer.RED, SplashRenderer.DARK_RED, mouseX, mouseY);
-        bx = deleteButton[0] - 6;
-        playButton = button(context, "PLAY", bx, buttonsTop, 0xFF3CC85A, 0xFF16702A, mouseX, mouseY);
-        context.text(font, Component.literal("F/ESC ").withStyle(ChatFormatting.BOLD).append(Component.literal("Back").withStyle(ChatFormatting.GRAY)),
-                tx, buttonsTop + 5, SplashRenderer.WHITE, true);
+        raceButton = identityButton = moveButton = deleteButton = null;
+        boolean dead = CharacterMenu.isDead(head);
+        if (newMenu && CharacterMenu.fMoves(menu, title)) {
+            if (!CharacterMenu.isJimmy(head)) {
+                moveButton = button(context, "MOVE", bx, buttonsTop, 0xFF4A6FD0, 0xFF1E3270, mouseX, mouseY);
+                bx = moveButton[0] - 6;
+            }
+            if (ready && CharacterMenu.isOption(menu, CharacterMenu.IDENTITY_SLOT)) {
+                identityButton = option(context, "TITLE", CharacterMenu.IDENTITY_SLOT, bx, buttonsTop, mouseX, mouseY);
+                bx = identityButton[0] - 6;
+            }
+            if (ready && CharacterMenu.isOption(menu, CharacterMenu.RACE_SLOT)) {
+                raceButton = option(context, "RACE", CharacterMenu.RACE_SLOT, bx, buttonsTop, mouseX, mouseY);
+                bx = raceButton[0] - 6;
+            }
+        } else {
+            deleteButton = button(context, "DELETE", bx, buttonsTop, SplashRenderer.RED, SplashRenderer.DARK_RED, mouseX, mouseY);
+            bx = deleteButton[0] - 6;
+        }
+        playButton = dead ? null : button(context, "PLAY", bx, buttonsTop, 0xFF3CC85A, 0xFF16702A, mouseX, mouseY);
+        int leftmost = playButton != null ? playButton[0] : bx + 6;
+        Component back = Component.literal("F/ESC ").withStyle(ChatFormatting.BOLD).append(Component.literal("Back").withStyle(ChatFormatting.GRAY));
+        if (tx + font.width(back) + 6 < leftmost) context.text(font, back, tx, buttonsTop + 5, SplashRenderer.WHITE, true);
+    }
+
+    /** The race or title button: purple when the server allows it now, grey when it refuses (its reason is on the page). */
+    private int[] option(GuiGraphicsExtractor context, String label, int raw, int x1, int y0, int mouseX, int mouseY) {
+        boolean allowed = CharacterMenu.refusal(menu, raw) == null;
+        return allowed ? button(context, label, x1, y0, 0xFF9B5CE0, 0xFF46207A, mouseX, mouseY)
+                : button(context, label, x1, y0, 0xFF55555E, 0xFF2C2C33, -1, -1);
     }
 
     /** A slanted button ending at x1; returns where it is. */
@@ -650,6 +702,12 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
             if (line.getString().startsWith("F:") && line.getString().toLowerCase(Locale.ROOT).contains("delet")) {
                 line = Component.literal("F: ").withStyle(ChatFormatting.YELLOW)
                         .append(Component.literal("Info (and delete)").withStyle(ChatFormatting.AQUA));
+            }
+            // 5 Dec build: F picks the character up to move it; here F opens the info page (with Move, Race, Title),
+            // except while one is picked up, when F puts it down as the server says
+            if (line.getString().startsWith("F ") && line.getString().contains("Pick up to move")) {
+                line = Component.literal("F: ").withStyle(ChatFormatting.YELLOW)
+                        .append(Component.literal("Info, race, title, move").withStyle(ChatFormatting.AQUA));
             }
             hints.addAll(font.split(line, columnWidth));
         }

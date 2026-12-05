@@ -6,6 +6,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
+
+import java.util.List;
 
 /**
  * Tells SneakyCharacterManager's character menu apart, in both its forms.
@@ -26,6 +29,9 @@ public final class CharacterMenu {
     private static final String NEW_ADMIN = "Characters (admin)";
     private static final String SELECTED_MODEL = "lom:charmenu_head_selected";
     private static final String PORTRAIT_MODEL = "lom:charmenu_portrait";
+    private static final String DEAD_SUFFIX = " (DEAD)";
+    /** The pack's left-click glyph that starts the server's click hints. */
+    private static final char CLICK_GLYPH = '';
     private static final String PICTURE_PREFIX = "lom:charmenu_";
     private static final String INVISIBLE_MODEL = "lom:invisible";
 
@@ -78,21 +84,95 @@ public final class CharacterMenu {
      * own slots, so the shown head is the chest head with the portrait's name.
      */
     public static boolean isShown(AbstractContainerMenu menu, ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !stack.has(DataComponents.PROFILE)) return false;
+        if (!isCharacter(stack)) return false;
         if (SELECTED_MODEL.equals(model(stack))) return true;
-        if (PORTRAIT_MODEL.equals(model(stack)) || menu == null) return false;
+        if (model(stack).startsWith(PORTRAIT_MODEL) || menu == null) return false;
         String shown = shownName(menu);
-        return shown != null && shown.equals(stack.getHoverName().getString());
+        String name = stack.getHoverName().getString();
+        return shown != null && (shown.equals(name) || (shown + DEAD_SUFFIX).equals(name));
     }
 
-    /** The name on the December menu's portrait head, or null (November menu, or not sent yet). */
+    /** The name on the December menu's portrait head (alive or dead), or null (November menu, or not sent yet). */
     public static String shownName(AbstractContainerMenu menu) {
         for (Slot s : menu.slots) {
             if (s.container == menu.getSlot(0).container) continue;
             ItemStack st = s.getItem();
-            if (PORTRAIT_MODEL.equals(model(st))) return st.getHoverName().getString();
+            if (model(st).startsWith(PORTRAIT_MODEL)) return st.getHoverName().getString();
         }
         return null;
+    }
+
+    /** A character tile: a head, or (5 Dec build) a dead character's icon, "Name (DEAD)", which has no skin. */
+    public static boolean isCharacter(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        return stack.has(DataComponents.PROFILE) || isDead(stack);
+    }
+
+    public static boolean isDead(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && !stack.has(DataComponents.PROFILE)
+                && stack.getHoverName().getString().endsWith(DEAD_SUFFIX);
+    }
+
+    // ---- The 5 December build: F moves characters, and race / title and pronouns can be changed ----
+
+    /** The panel rows that open the server's race picker and its title and pronouns page (raw slots). */
+    public static final int RACE_SLOT = 72, IDENTITY_SLOT = 73;
+
+    /**
+     * Whether F on a character picks it up to move it (5 December build) rather than starting its deletion (the
+     * builds before, which had deletion in this menu; it is gone from this one).
+     */
+    public static boolean fMoves(AbstractContainerMenu menu, Component title) {
+        if (title != null && plain(title).contains("Moving ")) return true;
+        if (isOption(menu, IDENTITY_SLOT)) return true;
+        int chest = Math.max(0, menu.slots.size() - 36);
+        for (int i = 0; i < chest; i++) {
+            for (String line : lore(menu.getSlot(i).getItem())) {
+                if (line.startsWith("F ") && (line.contains("move") || line.contains("Move") || line.contains("Put it back"))) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a character is picked up for moving: the next F on a character (or on Create) puts it there. */
+    public static boolean moving(Component title) {
+        return isNew(title) && plain(title).contains("Moving ");
+    }
+
+    /** Whether Jimmy's tile (he stays first and cannot be moved). */
+    public static boolean isJimmy(ItemStack stack) {
+        for (String line : lore(stack)) if (line.contains("Everyone has a Jimmy")) return true;
+        return false;
+    }
+
+    /** Whether the panel holds the race or the title and pronouns row (raw slot 72 or 73). */
+    public static boolean isOption(AbstractContainerMenu menu, int raw) {
+        if (raw >= menu.slots.size()) return false;
+        String name = menu.getSlot(raw).getItem().getHoverName().getString();
+        ItemStack st = menu.getSlot(raw).getItem();
+        if (st.isEmpty()) return false;
+        return raw == RACE_SLOT ? name.startsWith("Race:") : name.startsWith("Title & Pronouns");
+    }
+
+    /** The server's reason that option can't be used now ("Play this character to change its race."), or null. */
+    public static String refusal(AbstractContainerMenu menu, int raw) {
+        if (!isOption(menu, raw)) return "";
+        List<String> lines = lore(menu.getSlot(raw).getItem());
+        for (String line : lines) if (line.indexOf(CLICK_GLYPH) >= 0) return null;
+        return lines.isEmpty() ? "" : lines.getLast();
+    }
+
+    /** Whether a lore line is a click hint (it starts with the pack's mouse glyph). */
+    public static boolean isClickHint(String line) {
+        return line.indexOf(CLICK_GLYPH) >= 0;
+    }
+
+    static List<String> lore(ItemStack stack) {
+        List<String> out = new java.util.ArrayList<>();
+        if (stack == null || stack.isEmpty()) return out;
+        ItemLore lore = stack.get(DataComponents.LORE);
+        if (lore != null) for (Component c : lore.lines()) out.add(c.getString());
+        return out;
     }
 
     /**
@@ -121,7 +201,8 @@ public final class CharacterMenu {
     public static boolean isStat(ItemStack stack) {
         if (stack == null || stack.isEmpty() || stack.has(DataComponents.PROFILE) || isCoin(stack)) return false;
         if ("lom:charmenu_icon".equals(model(stack))) return !isCreate(stack);
-        return stack.getHoverName().getString().contains(":");
+        String name = stack.getHoverName().getString();
+        return name.contains(":") || name.startsWith("Title & Pronouns");
     }
 
     /** One of the wallet rows: "Pennies: 12", "Silver: 3", "Gold: 1" (a coin item in November, invisible since December). */
