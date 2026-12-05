@@ -160,7 +160,7 @@ public final class WardrobeFeature {
                     AbstractContainerMenu menu = container.getMenu();
                     ItemStack stack = slot.getItem();
                     if (slot.index >= PLAY_FIRST && slot.index <= PLAY_LAST) stack = shownHead(menu);
-                    else if (!CharacterMenu.isShown(stack)) return true;
+                    else if (!CharacterMenu.isShown(menu, stack)) return true;
                     tileClicked(mc, stack, 0);
                     return true;
                 }
@@ -176,7 +176,7 @@ public final class WardrobeFeature {
         int chest = Math.max(0, menu.slots.size() - 36);
         for (int i = 0; i < chest; i++) {
             ItemStack stack = menu.getSlot(i).getItem();
-            if (CharacterMenu.isShown(stack)) return stack;
+            if (CharacterMenu.isShown(menu, stack)) return stack;
         }
         return ItemStack.EMPTY;
     }

@@ -52,6 +52,8 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     private static final int FREEZE_MS = 600;   // how long a click holds the roster still; see layoutRoster
     private static final int REOPEN_MS = 1500;  // a menu back this soon is the server redrawing it, not a fresh open
     private static final int PLAY_WAIT_MS = 4000;
+    /** The new menu's PLAY button: raw slots 81 to 83 (the hotbar's first three), drawn over by the menu. */
+    private static final int INFO_PLAY_FIRST = 81, INFO_PLAY_LAST = 83;
 
     // Carried from one screen to the next: the new menu reopens itself whenever the character shown changes
     private static long lastClosedAt;
@@ -212,7 +214,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 ItemStack stack = stacks.get(i);
                 if (!stack.has(DataComponents.PROFILE)) continue;
                 int score = !lastFeatured.isEmpty() && lastFeatured.equals(stack.getHoverName().getString()) ? 3
-                        : CharacterMenu.isShown(stack) ? 2 : 1;
+                        : CharacterMenu.isShown(menu, stack) ? 2 : 1;
                 if (score > best) {
                     best = score;
                     featured = tiles.get(i);
@@ -226,7 +228,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
     /** The new menu's head being shown, if any. */
     private Slot shownTile() {
         for (int i = 0; i < tiles.size(); i++) {
-            if (CharacterMenu.isShown(stacks.get(i))) return tiles.get(i);
+            if (CharacterMenu.isShown(menu, stacks.get(i))) return tiles.get(i);
         }
         return null;
     }
@@ -283,7 +285,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 else CharacterReveal.startSlash();
                 WardrobeFeature.tileClicked(minecraft, stack, 0);
                 // The new menu only shows a character on the first click; the second, sent once it has, plays them
-                if (newMenu && !CharacterMenu.isShown(stack)) {
+                if (newMenu && !CharacterMenu.isShown(menu, stack)) {
                     pendingPlay = stack.getHoverName().getString();
                     pendingUntil = Util.getMillis() + PLAY_WAIT_MS;
                 }
@@ -304,7 +306,7 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         featuredAt = infoOpenedAt;
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.4f));
         // The new menu only sends a character's details while it shows them: show this one (a click that doesn't play)
-        if (newMenu && !CharacterMenu.isShown(stack)) {
+        if (newMenu && !CharacterMenu.isShown(menu, stack)) {
             pendingPlay = "";
             stacks.replaceAll(ItemStack::copy);
             frozenUntil = Util.getMillis() + FREEZE_MS;
@@ -465,13 +467,27 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
         int buttonsTop = py + ph - 26;
 
         List<ItemStack> stats = new ArrayList<>(), coins = new ArrayList<>();
-        boolean ready = !newMenu || (slot != null && CharacterMenu.isShown(head));
+        boolean ready = !newMenu || (slot != null && CharacterMenu.isShown(menu, head));
         if (newMenu && ready) {
+            // The server repeats each row across several slots (a coin over six, Played over three): keep one of each
+            java.util.Set<String> seen = new java.util.HashSet<>();
             for (Slot s : menu.slots) {
                 if (s.container == menu.getContainer()) continue;
+                if (s.index >= INFO_PLAY_FIRST && s.index <= INFO_PLAY_LAST) continue; // the PLAY button
                 ItemStack st = s.getItem();
-                if (CharacterMenu.isStat(st)) stats.add(st);
-                else if (CharacterMenu.isCoin(st)) coins.add(st);
+                boolean coin = CharacterMenu.isCoin(st);
+                if (!coin && !CharacterMenu.isStat(st)) continue;
+                if (!seen.add(st.getHoverName().getString())) continue;
+                if (coin) {
+                    String model = CharacterMenu.coinModel(st);
+                    if (model != null) {
+                        st = st.copy();
+                        st.set(net.minecraft.core.component.DataComponents.ITEM_MODEL, net.minecraft.resources.Identifier.parse(model));
+                    }
+                    coins.add(st);
+                } else {
+                    stats.add(st);
+                }
             }
         }
         if (!ready) {
@@ -482,9 +498,10 @@ public class CharacterSelectScreen extends AbstractContainerScreen<ChestMenu> {
                 context.text(font, st.getHoverName(), tx, y, SplashRenderer.WHITE, true);
                 List<Component> lines = getTooltipFromContainerItem(st);
                 int lineY = y;
+                int indent = Math.min(tw / 2, Math.max(70, font.width(st.getHoverName()) + 8));
                 for (int i = 1; i < lines.size() && lineY < buttonsTop - 20; i++) {
-                    for (FormattedCharSequence part : font.split(lines.get(i), tw - 70)) {
-                        context.text(font, part, tx + 70, lineY, SplashRenderer.WHITE, true);
+                    for (FormattedCharSequence part : font.split(lines.get(i), tw - indent)) {
+                        context.text(font, part, tx + indent, lineY, SplashRenderer.WHITE, true);
                         lineY += 10;
                     }
                 }
